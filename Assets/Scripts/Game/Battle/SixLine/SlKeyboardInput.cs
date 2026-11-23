@@ -17,6 +17,12 @@ public class SlKeyboardInput : ISlInputSource
             pending.Add(new SlInput { PlayerIndex = _playerIndex, OpType = SlOp.RotateCW });
         if (Input.GetKeyDown(_playerIndex == 0 ? KeyCode.Q : KeyCode.U))
             pending.Add(new SlInput { PlayerIndex = _playerIndex, OpType = SlOp.RotateCCW });
+        if (Input.GetKeyDown(_playerIndex == 0 ? KeyCode.A : KeyCode.LeftArrow))
+            pending.Add(new SlInput { PlayerIndex = _playerIndex, OpType = SlOp.MoveLeft });
+        if (Input.GetKeyDown(_playerIndex == 0 ? KeyCode.D : KeyCode.RightArrow))
+            pending.Add(new SlInput { PlayerIndex = _playerIndex, OpType = SlOp.MoveRight });
+        if (Input.GetKeyDown(_playerIndex == 0 ? KeyCode.Space : KeyCode.DownArrow))
+            pending.Add(new SlInput { PlayerIndex = _playerIndex, OpType = SlOp.FastDrop });
     }
 
     public void CollectHeld(List<SlInput> pending)

@@ -17,7 +17,12 @@ public class SlTouchInput : ISlInputSource
         if (op == SlOp.RotateCW || op == SlOp.RotateCCW)
             _edges.Add(new SlInput { PlayerIndex = _playerIndex, OpType = op });
         else if (op > 0 && op < _held.Length)
+        {
+            // 按下和松开可能都发生在下一逻辑帧之前。
+            if (!_held[op])
+                _edges.Add(new SlInput { PlayerIndex = _playerIndex, OpType = op });
             _held[op] = true;
+        }
     }
 
     public void Release(int op)

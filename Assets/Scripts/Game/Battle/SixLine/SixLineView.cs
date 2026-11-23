@@ -44,7 +44,8 @@ public partial class SixLineView : BattleView
     {
         // 阶段 1 本地生成种子；阶段 3 改读 Room.Seed
         _seed = GenerateSeed();
-        _logic = new SixLineLogic(_seed, GameMgr.DataTable.TbSixLineRule.Get(1));
+        _logic = new SixLineLogic(_seed, GameMgr.DataTable.TbSixLineRule.Get(1),
+            GameMgr.DataTable.TbSixLineFallSpeed.DataList);
         _driver = new SlLocalDriver(_logic);
         _touchInputs = new[] { new SlTouchInput(0), new SlTouchInput(1) };
 

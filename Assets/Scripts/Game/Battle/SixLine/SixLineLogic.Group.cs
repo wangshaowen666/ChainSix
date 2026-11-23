@@ -181,36 +181,107 @@ public partial class SixLineLogic
             tri.State = PieceState.Falling;
     }
 
-    private bool FindLockPlacement(Player p, out int row, out int slot)
+    private enum LockPath : byte
+    {
+        Direct,
+        HorizontalFirst,
+        VerticalFirst,
+    }
+
+    private bool FindLockPlacement(Player p, out int row, out int slot, out LockPath path)
     {
         var tri = p.Tri;
         row = Rows;
         slot = tri.Slot;
+        path = LockPath.Direct;
         var best = Fix.FromInt(100000);
         var found = false;
         for (int r = 0; r <= Rows; r++)
         {
-            var dy = Fix.FromInt(r) - tri.Y;
+            var targetY = Fix.FromInt(r);
+            var dy = targetY - tri.Y;
             if (dy < -Fix.One || dy > Fix.One)
                 continue;
             for (int c = 0; c < SlotCount; c++)
             {
                 if (!PlacementInRow(tri.Rotation, c, r) || !PlacementEmpty(p.Board, tri.Rotation, c, r))
                     continue;
-                var anchor = Fix.FromInt(c) + (((r & 1) == (tri.Rotation & 1)) ? Fix.Zero : Half);
-                var dx = anchor - tri.X;
+                var targetX = Fix.FromInt(c) + (((r & 1) == (tri.Rotation & 1)) ? Fix.Zero : Half);
+                var dx = targetX - tri.X;
                 if (dx < -Half || dx > Half)
                     continue;
+                var floor = r == 0 && (tri.Rotation & 1) == 0;
                 var cost = dx * dx + dy * dy * RowPitch * RowPitch;
-                if (cost >= best)
+                if (!floor && cost >= best)
                     continue;
-                best = cost;
+                if (!TryLockPath(p, targetX, targetY, out var candidatePath))
+                    continue;
+
                 row = r;
                 slot = c;
+                path = candidatePath;
+                // 地面落点可达时保持整组三角，避免吸到上方格后再拆散。
+                if (floor)
+                    return true;
+                best = cost;
                 found = true;
             }
         }
         return found;
+    }
+
+    private bool TryLockPath(Player p, Fix toX, Fix toY, out LockPath path)
+    {
+        var tri = p.Tri;
+        var fromX = tri.X;
+        var fromY = tri.Y;
+        path = LockPath.Direct;
+        if (LockSegmentClear(p, fromX, fromY, toX, toY))
+            return true;
+        if (fromX == toX || fromY == toY)
+            return false;
+
+        if (LockSegmentClear(p, fromX, fromY, toX, fromY) && LockSegmentClear(p, toX, fromY, toX, toY))
+        {
+            path = LockPath.HorizontalFirst;
+            return true;
+        }
+        if (LockSegmentClear(p, fromX, fromY, fromX, toY) && LockSegmentClear(p, fromX, toY, toX, toY))
+        {
+            path = LockPath.VerticalFirst;
+            return true;
+        }
+        return false;
+    }
+
+    private bool LockSegmentClear(Player p, Fix fromX, Fix fromY, Fix toX, Fix toY)
+    {
+        var dx = toX - fromX;
+        var dy = (toY - fromY) * RowPitch;
+        var lengthSq = dx * dx + dy * dy;
+        // 给 ContactY 的定点开方留少量误差，已经贴住的支撑球不能挡住脱离方向。
+        var contactSq = BallTouchSq - Fix.FromRaw(16);
+        for (int ball = 0; ball < 3; ball++)
+        {
+            BallPosition(p.Tri.Rotation, fromX, fromY, ball, out var ballX, out var ballY);
+            for (int i = 0; i < TotalCells; i++)
+            {
+                if (p.Board.Cells[i] == EmptyColor)
+                    continue;
+                var x = CellCenterX(_rowOf[i], _colOf[i]) - ballX;
+                var y = CellY(_rowOf[i]) - ballY;
+                if (lengthSq > Fix.Zero)
+                {
+                    var projection = x * dx + y * dy;
+                    var t = projection <= Fix.Zero ? Fix.Zero : projection >= lengthSq ? Fix.One : projection / lengthSq;
+                    x -= dx * t;
+                    y -= dy * t;
+                }
+                if (x * x + y * y < contactSq)
+                    return false;
+            }
+        }
+        return true;
     }
 
     private void Collapse(Player p)
@@ -218,7 +289,7 @@ public partial class SixLineLogic
         BeginPresentation(p);
         var tri = p.Tri;
         var rotation = tri.Rotation;
-        if (!FindLockPlacement(p, out var row, out var slot))
+        if (!FindLockPlacement(p, out var row, out var slot, out var path))
             p.Overflow = true;
         else
         {
@@ -228,7 +299,7 @@ public partial class SixLineLogic
                 var r = ball == 2 ? ((rotation & 1) == 0 ? row + 1 : row) : ((rotation & 1) == 0 ? row : row + 1);
                 var c = ball == 2 ? SingleCol(r, slot) : slot + ball;
                 BallPosition(rotation, tri.X, tri.Y, ball, out var fromX, out var fromY);
-                Place(p, r, c, tri.Colors[colorSlot], tri.PieceIds[colorSlot], fromX, fromY);
+                Place(p, r, c, tri.Colors[colorSlot], tri.PieceIds[colorSlot], fromX, fromY, path);
             }
         }
         p.VisualEndFrame = System.Math.Max(p.VisualEndFrame, SnapFrames);
@@ -238,7 +309,7 @@ public partial class SixLineLogic
         p.LockedThisFrame = true;
     }
 
-    private void Place(Player p, int row, int col, int color, int pieceId, Fix fromX, Fix fromY)
+    private void Place(Player p, int row, int col, int color, int pieceId, Fix fromX, Fix fromY, LockPath path)
     {
         if (row < 0 || row >= Rows || col < 0 || col >= RowCells(row) || p.Board.Get(row, col) != EmptyColor)
         {
@@ -248,13 +319,33 @@ public partial class SixLineLogic
         var index = RowStart(row) + col;
         p.Board.Cells[index] = color;
         p.Board.PieceIds[index] = pieceId;
-        RecordVisual(p, SlVisualKind.Place, pieceId, color, fromX, fromY, CellCenterX(row, col), CellY(row), 0, SnapFrames);
+        var toX = CellCenterX(row, col);
+        var toY = CellY(row);
+        if (path == LockPath.Direct)
+        {
+            RecordVisual(p, SlVisualKind.Place, pieceId, color, fromX, fromY, toX, toY, 0, SnapFrames);
+            return;
+        }
+
+        var horizontalFirst = path == LockPath.HorizontalFirst;
+        var midX = horizontalFirst ? toX : fromX;
+        var midY = horizontalFirst ? fromY : toY;
+        RecordVisual(p, SlVisualKind.Place, pieceId, color, fromX, fromY, midX, midY, 0, SnapFrames);
+        if (midY > toY)
+        {
+            var speed = Fix.Zero;
+            var frames = FallFrames(midY - toY, ref speed);
+            RecordVisual(p, SlVisualKind.Fall, pieceId, color, midX, midY, toX, toY, SnapFrames, frames);
+        }
+        else
+            RecordVisual(p, SlVisualKind.Place, pieceId, color, midX, midY, toX, toY, SnapFrames, SnapFrames);
     }
 
     // ---- 出子序列 ----
 
     private void DrawNext(Player p)
     {
+        p.GarbageReadyFrame = -1;
         var tri = p.Tri;
         for (int i = 0; i < 3; i++)
         {

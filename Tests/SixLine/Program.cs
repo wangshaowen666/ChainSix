@@ -51,12 +51,48 @@ class Program
             var clamped = (Fix)Call(logic, "ClampXByBalls", p, 0, Fix.Zero, Fix.One, Fix.One, 1);
             Assert(clamped > Fix.FromDouble(.5) && clamped < Fix.FromDouble(.6), "collision ignored honeycomb row pitch");
         });
-        Test("single/double/chain attacks and deferred landing",()=>{
-            var l=New();var a=l.Players[0];var b=l.Players[1];
-            a.RoundCount=2;a.RoundClusters[0]=1;a.RoundClusters[1]=2;
-            Call(l,"ResolveGarbage");Assert(a.SentThisFrame==10&&b.PendingGarbage==10&&b.TotalReceived==0,"3+(5+2)");
-            a.RoundCount=0;b.LockedThisFrame=true;Call(l,"ResolveGarbage");
-            Assert(b.PendingGarbage==0&&b.TotalReceived==10,"pending delivery");
+        Test("configured fall speed advances by time since match start", () =>
+        {
+            var tables = new Tables(n => new ByteBuf(File.ReadAllBytes(Path.Combine(ProjectRoot, "Assets/Res/LubanData/Bin", n + ".bytes"))));
+            var stages = tables.TbSixLineFallSpeed.DataList;
+            var logic = new SixLineLogic(1, tables.TbSixLineRule.Get(1), stages);
+            const int firstFrame = 5000;
+            var triangle = logic.Players[0].Tri;
+            var startY = triangle.Y;
+            Fix Speed(cfg.DSixLineFallSpeed stage) => Fix.FromInt(stage.FallSpeedMilli) / Fix.FromInt(1000);
+            logic.Tick(firstFrame, null);
+            Assert(triangle.Y == startY - Speed(stages[0]), "absolute frame number skipped the opening speed");
+            for (int i = 1; i < stages.Count; i++)
+            {
+                var stage = stages[i];
+                var boundary = firstFrame + stage.StartSeconds * (1000 / SixLineLogic.LogicFrameMs);
+                triangle.Y = startY;
+                logic.Tick(boundary - 1, null);
+                Assert(triangle.Y == startY - Speed(stages[i - 1]), "speed changed before the stage boundary");
+                triangle.Y = startY;
+                logic.Tick(boundary, null);
+                Assert(triangle.Y == startY - Speed(stage), "active piece did not accelerate at the boundary");
+            }
+            triangle.Y = startY;
+            var lateFrame = firstFrame + stages[stages.Count - 1].StartSeconds * (1000 / SixLineLogic.LogicFrameMs) + 500;
+            logic.Tick(lateFrame, new[] { new SlInput { PlayerIndex = 0, OpType = SlOp.FastDrop } });
+            Assert(triangle.Y == startY - logic.FastFallSpeed && logic.SlowFallSpeed == Speed(stages[stages.Count - 1]),
+                "final stage or manual fast drop changed unexpectedly");
+        });
+        Test("only special shapes count toward attacks", () =>
+        {
+            var logic = New();
+            var attacker = logic.Players[0];
+            var defender = logic.Players[1];
+            attacker.RoundCount = 3;
+            attacker.RoundPatterns[0] = 1;
+            attacker.RoundPatterns[1] = 2;
+            attacker.RoundClusters[0] = 4;
+            attacker.RoundClusters[1] = 5;
+            attacker.RoundClusters[2] = 3;
+            Call(logic, "ResolveGarbage");
+            Assert(attacker.SentThisFrame == 10 && defender.PendingGarbage == 10 && defender.TotalReceived == 0,
+                "only the shape rounds should attack: 3 + (5+2)");
         });
         Test("special cross sends double attack",()=>{
             var l=New();var p=l.Players[0];p.Board.Set(0,0,1);p.Board.Set(0,1,1);p.Board.Set(0,2,1);p.Board.Set(0,3,1);p.Board.Set(0,4,1);p.Board.Set(0,5,1);
@@ -64,14 +100,46 @@ class Program
             Call(l,"SettleChains",p);Assert(p.RoundPatterns[0]>=2,"cross patterns");
             Call(l,"ResolveGarbage");Assert(p.SentThisFrame>=5,"cross bonus");
         });
+        Test("six-ball lines on all three axes attack once", () =>
+        {
+            foreach (var direction in new[] { 0, 2, 3 })
+            {
+                var logic = new SixLineLogic(17, Rules((5, 5)));
+                var player = logic.Players[0];
+                int row = 0, col = direction == 3 ? 5 : 2;
+                for (int i = 0; i < 6; i++)
+                {
+                    if (i == 5)
+                    {
+                        var summary = new object[] { player, 0 };
+                        Assert((int)Call(logic, "ScanSpecial", summary) == 0, "five balls triggered special attack");
+                    }
+                    player.Board.Set(row, col, 1);
+                    if (direction == 0)
+                    {
+                        col++;
+                        continue;
+                    }
+                    if (direction == 2 && !SixLineLogic.RowIsWide(row))
+                        col++;
+                    if (direction == 3 && SixLineLogic.RowIsWide(row))
+                        col--;
+                    row++;
+                }
+                Call(logic, "SettleChains", player);
+                Call(logic, "ResolveGarbage");
+                Assert(player.SentThisFrame == 3, "a straight six must produce one special attack");
+            }
+        });
         Test("ordinary cluster, actual cascade and six special shapes",()=>{
             var l=New();var p=l.Players[0];
             foreach(var cell in new[]{(0,0),(0,1),(0,2),(1,0),(1,1),(2,0)})p.Board.Set(cell.Item1,cell.Item2,1);
             Call(l,"SettleChains",p);Assert(p.RoundCount==1&&p.RoundPatterns[0]==0&&p.RoundCells[0]==6,"ordinary cluster");
+            Call(l,"ResolveGarbage");Assert(p.SentThisFrame==0&&l.Players[1].PendingGarbage==0,"ordinary clear attacked");
             l=New();p=l.Players[0];for(int c=0;c<6;c++)p.Board.Set(0,c,1);
             for(int c=0;c<3;c++){p.Board.Set(2,c,2);p.Board.Set(4,c,2);}
             Call(l,"SettleChains",p);Assert(p.RoundCount==2&&p.RoundCells[0]==6&&p.RoundCells[1]==6,"cascade didn't rescan");
-            Call(l,"ResolveGarbage");Assert(p.SentThisFrame>=8,"cascade attack");
+            Call(l,"ResolveGarbage");Assert(p.SentThisFrame==3,"ordinary cascade round added an attack");
             for(int phase=0;phase<2;phase++)foreach(bool reverse in new[]{false,true}){
                 l=New();p=l.Players[0];int row=reverse?phase+2:phase;int d=reverse?-1:1;
                 int c=1;bool wide=SixLineLogic.RowIsWide(row);int mid=wide?c:c+1;int tip=wide?c+1:c+2;
@@ -87,9 +155,9 @@ class Program
             }
         });
         Test("no repeated attack next tick",()=>{
-            var l=New();var p=l.Players[0];p.RoundCount=1;p.RoundClusters[0]=1;
+            var l=New();var p=l.Players[0];p.RoundCount=1;p.RoundPatterns[0]=1;
             Call(l,"ResolveGarbage");var pending=l.Players[1].PendingGarbage;
-            l.Tick(1,null);Assert(l.Players[1].PendingGarbage==pending&&p.RoundCount==0&&p.SentThisFrame==0,"stale result repeated");
+            l.Tick(1,null);Assert(pending==3&&l.Players[1].PendingGarbage==pending&&p.RoundCount==0&&p.SentThisFrame==0,"stale result repeated");
         });
         Test("settling leaves no unsupported balls above the floor",()=>{
             foreach(var config in new[]{Rules(),Rules((1,13),(2,9))}){
@@ -114,11 +182,87 @@ class Program
             var l=New();var p=l.Players[0];p.Tri.Y=Fix.FromInt(l.Rows);Call(l,"Collapse",p);Call(l,"CheckGameOver");
             Assert(p.Overflow&&l.GameOver&&l.WinnerIndex==1,"overflow not lost");
         });
-        Test("same frame mutual garbage and garbage defeat",()=>{
-            var l=New();for(int i=0;i<2;i++){var p=l.Players[i];p.LockedThisFrame=true;p.RoundCount=1;p.RoundClusters[0]=1;}
-            Call(l,"ResolveGarbage");Assert(l.Players[0].TotalReceived==3&&l.Players[1].TotalReceived==3,"sequential bias");
-            l=New();var b=l.Players[1];b.LockedThisFrame=true;b.PendingGarbage=l.TotalCells+1;
-            Call(l,"ResolveGarbage");Call(l,"CheckGameOver");Assert(l.GameOver&&l.WinnerIndex==0,"garbage should lose");
+        Test("garbage waits for the defender's current piece and landing tracks", () =>
+        {
+            var logic = New();
+            var attacker = logic.Players[0];
+            var defender = logic.Players[1];
+            attacker.RoundCount = 1;
+            attacker.RoundPatterns[0] = 1;
+            Call(logic, "ResolveGarbage");
+            var sequence = defender.SeqPos;
+            for (int frame = 1; frame <= 8; frame++)
+                logic.Tick(frame, null);
+            Assert(defender.PendingGarbage == 3 && defender.TotalReceived == 0
+                && defender.Tri.State == SixLineLogic.PieceState.Falling, "warning expired before the defender landed");
+
+            MakeResting(defender);
+            logic.Tick(9, null);
+            var dropFrame = defender.GarbageReadyFrame;
+            Assert(dropFrame > 9 && defender.PendingGarbage == 3 && defender.TotalReceived == 0,
+                "garbage was applied on the lock frame");
+            logic.Tick(dropFrame - 1, null);
+            Assert(defender.PendingGarbage == 3 && defender.TotalReceived == 0 && defender.SeqPos == sequence,
+                "garbage interrupted a landing track");
+            logic.Tick(dropFrame, null);
+            Assert(defender.PendingGarbage == 0 && defender.TotalReceived == 3 && defender.PresentationFrame == dropFrame,
+                "garbage did not start after landing");
+            Assert(defender.ResolveUntilFrame == dropFrame + defender.VisualEndFrame + 2 && defender.SeqPos == sequence,
+                "garbage tracks did not extend the original spawn rule");
+        });
+        Test("same-frame mutual attacks both show their warning before delivery", () =>
+        {
+            var logic = New();
+            foreach (var player in logic.Players)
+            {
+                for (int col = 4; col < 10; col++)
+                    player.Board.Set(0, col, 1);
+                MakeResting(player);
+            }
+
+            logic.Tick(1, null);
+            var dropFrame = 0;
+            foreach (var player in logic.Players)
+            {
+                Assert(player.SentThisFrame == 3 && player.PendingGarbage == 3 && player.TotalReceived == 0,
+                    "mutual hit skipped the warning");
+                Assert(player.GarbageWarningUntilFrame >= 7, "warning was too short");
+                dropFrame = Math.Max(dropFrame, Math.Max(player.GarbageReadyFrame, player.GarbageWarningUntilFrame));
+            }
+            logic.Tick(dropFrame, null);
+            Assert(logic.Players[0].TotalReceived == 3 && logic.Players[1].TotalReceived == 3, "sequential bias");
+        });
+        Test("garbage overflow is checked when the batch arrives", () =>
+        {
+            var logic = New();
+            var defender = logic.Players[1];
+            defender.Tri.State = SixLineLogic.PieceState.None;
+            defender.PendingGarbage = logic.TotalCells + 1;
+            defender.GarbageReadyFrame = 1;
+            logic.Tick(1, null);
+            Assert(logic.GameOver && logic.WinnerIndex == 0, "garbage should lose");
+        });
+        Test("attack during landing warns and delivers before the next piece", () =>
+        {
+            var logic = New();
+            var attacker = logic.Players[0];
+            var defender = logic.Players[1];
+            MakeResting(defender);
+            logic.Tick(1, null);
+            var sequence = defender.SeqPos;
+            var originalSpawn = defender.ResolveUntilFrame;
+            MakeResting(attacker);
+            for (int col = 4; col < 10; col++)
+                attacker.Board.Set(0, col, 1);
+            logic.Tick(2, null);
+            var dropFrame = defender.GarbageWarningUntilFrame;
+            Assert(dropFrame > originalSpawn && defender.PendingGarbage == 3, "first warning should hold the spawn");
+            logic.Tick(originalSpawn, null);
+            Assert(defender.SeqPos == sequence && defender.TotalReceived == 0, "warning was bypassed by the old spawn deadline");
+            logic.Tick(dropFrame, null);
+            Assert(defender.TotalReceived == 3 && defender.SeqPos == sequence, "queued attack missed the landing window");
+            logic.Tick(defender.ResolveUntilFrame, null);
+            Assert(defender.SeqPos == sequence + 3, "next piece failed to spawn after the garbage tracks");
         });
         Test("same nth piece despite different drop timing + long stream allocation",()=>{
             var l=New();var a=l.Players[0];var b=l.Players[1];
@@ -168,6 +312,75 @@ class Program
             Assert((bool)Call(logic, "TryRotate", p, 1), "rotation rejected in empty board");
             var nextCenter = p.Tri.Y + Fix.FromInt(7) / Fix.FromInt(6);
             Assert(Math.Abs(center.Raw - nextCenter.Raw) <= 2, "rotation moved triangle center");
+        });
+        Test("upright triangle lands intact beside a floor pile", () =>
+        {
+            foreach (var mirrored in new[] { false, true })
+            {
+                var logic = New();
+                var player = logic.Players[0];
+                var edge = logic.Columns - 1;
+                const int rightFloorSlot = 5;
+                var floorSlot = mirrored ? edge - rightFloorSlot - 1 : rightFloorSlot;
+                for (int c = 0; c <= 4; c++)
+                    player.Board.Set(0, mirrored ? edge - c : c, 1 + c % 3);
+                player.Board.Set(1, mirrored ? logic.RowCells(1) - 1 - 3 : 3, 1);
+                var tri = player.Tri;
+                tri.X = Fix.FromInt(floorSlot) + Fix.FromDouble(mirrored ? .25 : -.25);
+                tri.Colors[0] = tri.Colors[2] = 5;
+                tri.Colors[1] = 4;
+                var inputs = mirrored ? null : new[] { new SlInput { PlayerIndex = 0, OpType = SlOp.FastDrop } };
+                for (int frame = 1; frame <= 200 && !player.LockedThisFrame; frame++)
+                    logic.Tick(frame, inputs);
+
+                Assert(player.LockedThisFrame && !player.Overflow, "triangle did not lock");
+                Assert(player.Board.PieceIds[logic.RowStart(0) + floorSlot] == tri.PieceIds[1], "left green ball missed the floor");
+                Assert(player.Board.PieceIds[logic.RowStart(0) + floorSlot + 1] == tri.PieceIds[2], "right purple ball missed the floor");
+                Assert(player.Board.PieceIds[logic.RowStart(1) + floorSlot] == tri.PieceIds[0], "top purple ball left the triangle");
+                var slideCount = 0;
+                var fallCount = 0;
+                for (int i = 0; i < player.VisualEventCount; i++)
+                {
+                    var motion = player.VisualEvents[i];
+                    if (Array.IndexOf(tri.PieceIds, motion.PieceId) < 0)
+                        continue;
+                    Assert(motion.ToY <= motion.FromY && motion.Kind != SlVisualKind.Roll, "floor landing broke up the triangle");
+                    if (motion.Kind == SlVisualKind.Place)
+                    {
+                        Assert(motion.StartFrame == 0 && motion.FromY == motion.ToY, "floor slide lifted the triangle");
+                        slideCount++;
+                    }
+                    if (motion.Kind == SlVisualKind.Fall)
+                    {
+                        Assert(motion.StartFrame == SixLineLogic.SnapFrames && motion.FromX == motion.ToX, "triangle did not fall together");
+                        fallCount++;
+                    }
+                }
+                Assert(slideCount == 3 && fallCount == 3, "incomplete rigid landing path");
+            }
+        });
+        Test("wall-side snap follows a clear path around the support", () =>
+        {
+            var logic = New();
+            var p = logic.Players[0];
+            var rows = new[] { "2205514334", "000330052", "0000500000" };
+            for (int r = 0; r < rows.Length; r++)
+                for (int c = 0; c < rows[r].Length; c++)
+                    p.Board.Set(r, c, rows[r][c] - '0');
+            p.Tri.X = Fix.Zero;
+            p.Tri.Y = (Fix)Call(logic, "ContactY", p, 0, Fix.Zero, Fix.FromInt(logic.Rows));
+            Assert(!(bool)Call(logic, "LockSegmentClear", p, Fix.Zero, p.Tri.Y, Fix.FromDouble(.5), Fix.One),
+                "direct snap clips the first floor ball");
+            Call(logic, "Collapse", p);
+            Assert(!p.Overflow, "triangle could have taken a clear route");
+            var leftBall = p.Tri.PieceIds[1];
+            var first = Array.FindIndex(p.VisualEvents, 0, p.VisualEventCount, e => e.PieceId == leftBall);
+            Assert(first >= 0 && first + 1 < p.VisualEventCount, "missing detour for the supported ball");
+            var a = p.VisualEvents[first];
+            var b = p.VisualEvents[first + 1];
+            Assert(a.Kind == SlVisualKind.Place && a.FromY == a.ToY && a.ToX > a.FromX, "first leg must move off the support");
+            Assert(b.Kind == SlVisualKind.Fall && b.PieceId == leftBall && b.FromX == a.ToX && b.FromY == a.ToY
+                && b.ToX == b.FromX && b.ToY < b.FromY, "second leg must drop without cutting the corner");
         });
         Test("roll records a circular support path and crest contact", () =>
         {
@@ -235,11 +448,44 @@ class Program
             var sequence = p.SeqPos; logic.Tick(1, null);
             Assert(p.Tri.State == SixLineLogic.PieceState.None && p.SeqPos == sequence, "spawned during settlement");
             var ready = p.ResolveUntilFrame;
-            Assert(ready > 1 + SixLineLogic.SnapFrames, "missing animation window");
+            Assert(ready == 1 + p.VisualEndFrame + 2, "spawn no longer waits for the last visual track");
             logic.Tick(ready - 1, new List<SlInput> { new SlInput { PlayerIndex = 0, OpType = SlOp.RotateCW } });
             Assert(p.Tri.State == SixLineLogic.PieceState.None && p.SeqPos == sequence, "input consumed by hidden next piece");
             logic.Tick(ready, null);
             Assert(p.Tri.State == SixLineLogic.PieceState.Falling && p.SeqPos == sequence + 3, "new piece did not spawn after window");
+        });
+        Test("short touch and keyboard presses survive until one logic tick", () =>
+        {
+            var logic = New();
+            var touch = new SlTouchInput(0);
+            var driver = new SlLocalDriver(logic);
+            driver.RegisterInput(touch);
+            driver.RegisterInput(new SlKeyboardInput(1));
+            UnityEngine.Time.realtimeSinceStartupAsDouble = 0;
+            driver.MyUpdate(0, 0);
+            var touchTri = logic.Players[0].Tri;
+            var keyTri = logic.Players[1].Tri;
+            var initialX = touchTri.X;
+            var initialY = touchTri.Y;
+            touch.Press(SlOp.MoveLeft);
+            touch.Release(SlOp.MoveLeft);
+            touch.Press(SlOp.FastDrop);
+            touch.Release(SlOp.FastDrop);
+            UnityEngine.Input.Down.Add(UnityEngine.KeyCode.RightArrow);
+            UnityEngine.Input.Down.Add(UnityEngine.KeyCode.DownArrow);
+            UnityEngine.Time.realtimeSinceStartupAsDouble = .01;
+            driver.MyUpdate(.01f, .01f);
+            UnityEngine.Input.Down.Clear();
+            Assert(driver.CurFrameId == 0, "test press did not precede the logic frame");
+            UnityEngine.Time.realtimeSinceStartupAsDouble = .065;
+            driver.MyUpdate(.055f, .055f);
+            Assert(touchTri.X == initialX - logic.MoveSpeed && keyTri.X == initialX + logic.MoveSpeed, "short movement was lost");
+            Assert(touchTri.Y == initialY - logic.FastFallSpeed && keyTri.Y == touchTri.Y, "short boost was lost");
+            UnityEngine.Time.realtimeSinceStartupAsDouble = .12;
+            driver.MyUpdate(.055f, .055f);
+            Assert(touchTri.X == initialX - logic.MoveSpeed && keyTri.X == initialX + logic.MoveSpeed, "short movement repeated");
+            Assert(touchTri.Y == initialY - logic.FastFallSpeed - logic.SlowFallSpeed && keyTri.Y == touchTri.Y, "short boost repeated");
+            driver.Dispose();
         });
         Test("driver catch-up holds input and consumes rotation once",()=>{
             var logic=New();var touch=new SlTouchInput(0);var driver=new SlLocalDriver(logic);
@@ -276,7 +522,7 @@ class Program
                 &&list[2].PlayerIndex==1&&list[2].OpType==SlOp.FastDrop,"key bindings interfere");
             UnityEngine.Input.Held.Clear();UnityEngine.Input.Down.Clear();
         });
-        Test("steady Tick and lock+garbage Tick allocate zero",()=>{
+        Test("steady, locking and garbage delivery ticks allocate zero",()=>{
             var l=New();var inputs=new List<SlInput>(8);
             for(int n=0;n<100;n++) {Reset(l);l.Tick(n,null);}
             long before=GC.GetAllocatedBytesForCurrentThread();
@@ -286,8 +532,32 @@ class Program
             before=GC.GetAllocatedBytesForCurrentThread();
             for(int n=0;n<10000;n++){Reset(l);SetupLock(l);l.Tick(n,null);}
             Assert(GC.GetAllocatedBytesForCurrentThread()==before,"lock tick GC");
+            for (int n = 0; n < 100; n++) { SetupGarbage(l, n); l.Tick(n, null); }
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int n = 0; n < 10000; n++) { SetupGarbage(l, n); l.Tick(n, null); }
+            Assert(GC.GetAllocatedBytesForCurrentThread() == before, "garbage delivery allocated");
         });
     }
+    static void MakeResting(SixLineLogic.Player player)
+    {
+        player.Tri.State = SixLineLogic.PieceState.Resting;
+        player.Tri.X = Fix.Zero;
+        player.Tri.Y = Fix.Zero;
+        player.RestEndFrame = 0;
+    }
+
+    static void SetupGarbage(SixLineLogic logic, int frame)
+    {
+        Reset(logic);
+        foreach (var player in logic.Players)
+        {
+            player.Tri.State = SixLineLogic.PieceState.None;
+            player.GarbageReadyFrame = frame;
+            player.GarbageWarningUntilFrame = frame;
+            player.PendingGarbage = 3;
+        }
+    }
+
     static void Reset(SixLineLogic l){foreach(var p in l.Players){Array.Clear(p.Board.Cells);p.Tri.State=SixLineLogic.PieceState.Falling;p.Tri.Y=Fix.FromInt(l.Rows);p.Overflow=false;p.PendingGarbage=0;}}
     static void SetupLock(SixLineLogic l){foreach(var p in l.Players){p.Tri.State=SixLineLogic.PieceState.Resting;p.Tri.X=Fix.Zero;p.Tri.Y=Fix.Zero;p.RestEndFrame=0;p.PendingGarbage=3;for(int c=0;c<3;c++)p.Tri.Colors[c]=1;for(int c=3;c<6;c++)p.Board.Set(0,c,1);}}
 }

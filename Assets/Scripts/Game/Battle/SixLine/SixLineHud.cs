@@ -21,6 +21,8 @@ public sealed class SixLineHud
     private readonly TMP_Text _result;
     private readonly TMP_Text[] _chainTexts = new TMP_Text[2];
     private readonly float[] _chainTimes = new float[2];
+    private readonly TMP_Text[] _garbageWarnings = new TMP_Text[2];
+    private readonly int[] _warningCounts = new int[2];
 
     public SixLineHud(Transform parent, TMP_FontAsset font, SlTouchInput[] inputs, Action restart, Action exit)
     {
@@ -36,7 +38,14 @@ public sealed class SixLineHud
         {
             var left = i == 0 ? .02f : .52f;
             _players[i] = Text(_root, "P" + i, "", 20, new Vector2(left, .88f), new Vector2(left + .46f, .95f));
-            _chainTexts[i] = Text(_root, "Chain" + i, "", 30, new Vector2(left, .71f), new Vector2(left + .46f, .79f));
+            _chainTexts[i] = Text(_root, "Chain" + i, "", 30, new Vector2(left, .705f), new Vector2(left + .46f, .75f));
+            var warning = Rect(_root, "GarbageWarning" + i, new Vector2(left + .13f, .752f), new Vector2(left + .33f, .80f));
+            var warningBackground = warning.gameObject.AddComponent<Image>();
+            warningBackground.color = new Color(.48f, .10f, .06f, .95f);
+            warningBackground.raycastTarget = false;
+            _garbageWarnings[i] = Text(warning, "Count", "", 26, Vector2.zero, Vector2.one);
+            _garbageWarnings[i].color = new Color(1f, .87f, .58f);
+            warning.gameObject.SetActive(false);
             var preview = Rect(_root, "Preview" + i, new Vector2(left, .80f), new Vector2(left + .46f, .88f));
             _previews[i] = new Image[3];
             const float diameter = 28f;
@@ -74,7 +83,16 @@ public sealed class SixLineHud
             var p = logic.Players[i];
             if (p.LockedThisFrame)
                 _lastChain[i] = p.LastSettleChain;
-            _players[i].text = $"P{i}  最近连锁 {_lastChain[i]}  待投 {p.PendingGarbage}\n攻击 {p.TotalSent}  承受 {p.TotalReceived}";
+            _players[i].text = $"P{i}  最近连锁 {_lastChain[i]}\n攻击 {p.TotalSent}  承受 {p.TotalReceived}";
+            var pending = logic.GameOver ? 0 : p.PendingGarbage;
+            if (_warningCounts[i] != pending)
+            {
+                _warningCounts[i] = pending;
+                var warning = _garbageWarnings[i];
+                if (pending > 0)
+                    warning.text = $"垃圾预警 ×{pending}";
+                warning.transform.parent.gameObject.SetActive(pending > 0);
+            }
             for (int c = 0; c < _previews[i].Length; c++)
                 _previews[i][c].color = SixLineView.PieceColor(p.PreviewColors[c]);
             _controls[i].gameObject.SetActive(!logic.GameOver);

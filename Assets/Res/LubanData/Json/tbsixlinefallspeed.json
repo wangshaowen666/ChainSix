@@ -1,0 +1,34 @@
+[
+  {
+    "startSeconds": 0,
+    "fallSpeedMilli": 80
+  },
+  {
+    "startSeconds": 30,
+    "fallSpeedMilli": 100
+  },
+  {
+    "startSeconds": 60,
+    "fallSpeedMilli": 125
+  },
+  {
+    "startSeconds": 90,
+    "fallSpeedMilli": 155
+  },
+  {
+    "startSeconds": 120,
+    "fallSpeedMilli": 190
+  },
+  {
+    "startSeconds": 150,
+    "fallSpeedMilli": 230
+  },
+  {
+    "startSeconds": 180,
+    "fallSpeedMilli": 275
+  },
+  {
+    "startSeconds": 210,
+    "fallSpeedMilli": 320
+  }
+]

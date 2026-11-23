@@ -2,6 +2,8 @@ using System;
 
 public partial class SixLineLogic
 {
+    private const int GarbageWarningFrames = 6;
+
     private void ResolveGarbage()
     {
         // 双方先结算攻击，再投放；先遍历的玩家不会抢先结束对手的同帧操作。
@@ -11,7 +13,7 @@ public partial class SixLineLogic
             var attack = 0;
             for (int r = 0; r < p.RoundCount; r++)
             {
-                var units = Math.Max(p.RoundClusters[r], p.RoundPatterns[r]);
+                var units = p.RoundPatterns[r];
                 if (units == 0)
                     continue;
                 attack += Rules.SingleGarbage + (units - 1) * (Rules.DoubleGarbage - Rules.SingleGarbage)
@@ -19,21 +21,33 @@ public partial class SixLineLogic
             }
             p.SentThisFrame = attack;
             p.TotalSent += attack;
+            if (attack == 0)
+                continue;
             var opponent = Players[1 - i];
             // 超出棋盘容量的待投仍保留一个溢出标记，无需储存不可能装下的无界队列。
-            opponent.PendingGarbage = Math.Min(TotalCells + 1, opponent.PendingGarbage + attack);
+            var pending = Math.Min(TotalCells + 1, opponent.PendingGarbage + attack);
+            if (pending > opponent.PendingGarbage)
+                opponent.GarbageWarningUntilFrame = LastTickFrame + GarbageWarningFrames;
+            opponent.PendingGarbage = pending;
         }
 
         for (int i = 0; i < Players.Count; i++)
         {
             var p = Players[i];
-            if (!p.LockedThisFrame || p.PendingGarbage == 0)
+            if (p.LockedThisFrame)
+                p.GarbageReadyFrame = LastTickFrame + p.VisualEndFrame;
+            if (p.PendingGarbage == 0 || p.GarbageReadyFrame < 0 || LastTickFrame < p.GarbageReadyFrame
+                || LastTickFrame < p.GarbageWarningUntilFrame)
                 continue;
+
+            // 此窗口只接收一批，落完这批以后收到的攻击留给下一组三球。
             var count = p.PendingGarbage;
             p.PendingGarbage = 0;
-            var start = p.VisualEndFrame;
+            p.GarbageReadyFrame = -1;
+            p.GarbageWarningUntilFrame = 0;
+            BeginPresentation(p);
             for (int c = 0; c < TotalCells; c++)
-                p.CellReady[c] = start;
+                p.CellReady[c] = 0;
             for (int n = 0; n < count; n++)
             {
                 var row = Rows - 1;
@@ -44,12 +58,13 @@ public partial class SixLineLogic
                     p.Overflow = true;
                     break;
                 }
-                DropGarbage(p, col, color, start + n);
+                DropGarbage(p, col, color, n);
                 p.ReceivedThisFrame++;
                 p.TotalReceived++;
             }
             // 垃圾可能为对手补色，但接收当帧不反击，等其下一次落子统一扫描。
             SettlePass(p);
+            p.ResolveUntilFrame = LastTickFrame + p.VisualEndFrame + 2;
         }
     }
 

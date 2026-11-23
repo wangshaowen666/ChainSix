@@ -12,6 +12,8 @@
 /// </summary>
 public partial class SixLineLogic
 {
+    private const int SpecialLineLength = 6;
+
     /// <summary>消除与连锁：扫描标记 -> 消除 -> 沉降 -> 复扫，每轮连锁 +1</summary>
     private void SettleChains(Player p)
     {
@@ -82,7 +84,7 @@ public partial class SixLineLogic
                         cc = _colOf[n];
                     }
 
-                    if (count >= ClearCount)
+                    if (count >= SpecialLineLength)
                     {
                         mask |= 1 << (color - 1);
                         patterns++;

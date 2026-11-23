@@ -37,7 +37,6 @@ public partial class SixLineView
         public SlVisualEvent[] Events;
         public bool[] Started;
         public bool[] Done;
-        public Vector3[] EventFrom;
         public int[] FinalIds;
         public int[] FinalColors;
         public int ReconcileStamp;
@@ -74,7 +73,7 @@ public partial class SixLineView
             var e = bv.Events[i];
             if (bv.Done[i] || time < e.StartFrame * LogicStepSeconds)
                 continue;
-            var from = bv.EventFrom[i];
+            var from = new Vector3(e.FromX.AsFloat * bv.Cell, e.FromY.AsFloat * bv.Cell, .1f);
             var to = new Vector3(e.ToX.AsFloat * bv.Cell, e.ToY.AsFloat * bv.Cell, .1f);
             var a = GetCircle(bv, e.PieceId, e.Color, from);
             if (!bv.Started[i])

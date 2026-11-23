@@ -13,12 +13,14 @@ namespace cfg
 {
 public partial class Tables
 {
+    public TbSixLineFallSpeed TbSixLineFallSpeed {get; }
     public TbSixLineRule TbSixLineRule {get; }
     public TbUIPanel TbUIPanel {get; }
     public TbEntity TbEntity {get; }
 
     public Tables(System.Func<string, ByteBuf> loader)
     {
+        TbSixLineFallSpeed = new TbSixLineFallSpeed(loader("tbsixlinefallspeed"));
         TbSixLineRule = new TbSixLineRule(loader("tbsixlinerule"));
         TbUIPanel = new TbUIPanel(loader("tbuipanel"));
         TbEntity = new TbEntity(loader("tbentity"));
@@ -27,6 +29,7 @@ public partial class Tables
     
     private void ResolveRef()
     {
+        TbSixLineFallSpeed.ResolveRef(this);
         TbSixLineRule.ResolveRef(this);
         TbUIPanel.ResolveRef(this);
         TbEntity.ResolveRef(this);

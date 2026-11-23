@@ -151,6 +151,8 @@ public partial class SixLineLogic
         public bool Overflow;
         public bool Lost;
         public int PendingGarbage;
+        public int GarbageReadyFrame = -1; // 当前组的入板、沉降、连锁轨迹结束帧
+        public int GarbageWarningUntilFrame;
         public int SentThisFrame;
         public int ReceivedThisFrame;
         public long TotalSent;

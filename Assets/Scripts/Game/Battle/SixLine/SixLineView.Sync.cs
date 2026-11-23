@@ -34,12 +34,6 @@ public partial class SixLineView
             Array.Clear(bv.Done, 0, bv.EventCount);
             Array.Copy(p.Board.PieceIds, bv.FinalIds, _logic.TotalCells);
             Array.Copy(p.Board.Cells, bv.FinalColors, _logic.TotalCells);
-            for (int i = 0; i < bv.EventCount; i++)
-            {
-                var e = bv.Events[i];
-                bv.EventFrom[i] = e.Kind == SlVisualKind.Place && bv.Live.TryGetValue(e.PieceId, out var a)
-                    ? a.Pos : new Vector3(e.FromX.AsFloat * bv.Cell, e.FromY.AsFloat * bv.Cell, .1f);
-            }
         }
 
         if (bv.Playing || p.Tri.State == SixLineLogic.PieceState.None)

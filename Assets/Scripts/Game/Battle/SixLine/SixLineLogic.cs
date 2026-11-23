@@ -33,7 +33,7 @@ public partial class SixLineLogic
     public int GraceFrames => Rules.GraceFrames;
     public int TotalCells => RowStart(Rows);
     public Fix MoveSpeed { get; }
-    public Fix SlowFallSpeed { get; }
+    public Fix SlowFallSpeed => _fallStages[_fallStageIndex].Speed;
     public Fix FastFallSpeed { get; }
     private static readonly Fix BallTouch = Fix.FromDouble(0.96);
     private static readonly Fix BallTouchSq = BallTouch * BallTouch;
@@ -57,14 +57,29 @@ public partial class SixLineLogic
     private readonly int[] _cluster;
     private readonly int[] _rowOf;
     private readonly int[] _colOf;
+    private readonly FallStage[] _fallStages;
+    private int _fallStageIndex;
+    private int? _firstTickFrame;
 
-    public SixLineLogic(long seed, cfg.DSixLineRule rules)
+    private readonly struct FallStage
+    {
+        public readonly int StartFrame;
+        public readonly Fix Speed;
+
+        public FallStage(int startFrame, int speedMilli)
+        {
+            StartFrame = startFrame;
+            Speed = Fix.FromInt(speedMilli) / Fix.FromInt(1000);
+        }
+    }
+
+    public SixLineLogic(long seed, cfg.DSixLineRule rules, IReadOnlyList<cfg.DSixLineFallSpeed> fallSpeeds = null)
     {
         ValidateRules(rules);
         Rules = rules;
         MoveSpeed = Fix.FromInt(rules.MoveSpeedMilli) / Fix.FromInt(1000);
-        SlowFallSpeed = Fix.FromInt(rules.SlowFallSpeedMilli) / Fix.FromInt(1000);
         FastFallSpeed = Fix.FromInt(rules.FastFallSpeedMilli) / Fix.FromInt(1000);
+        _fallStages = BuildFallStages(rules, fallSpeeds);
         _rng = new XRng((ulong)seed ^ 0xD1B54A32D192ED03UL);
         _elim = new byte[TotalCells];
         _visited = new byte[TotalCells];
@@ -100,6 +115,11 @@ public partial class SixLineLogic
     {
         if (GameOver) return;
         LastTickFrame = absFrame;
+        if (!_firstTickFrame.HasValue)
+            _firstTickFrame = absFrame;
+        var elapsedFrames = (long)absFrame - _firstTickFrame.Value;
+        while (_fallStageIndex + 1 < _fallStages.Length && elapsedFrames >= _fallStages[_fallStageIndex + 1].StartFrame)
+            _fallStageIndex++;
         LastReject = RejectReason.None;
         for (int i = 0; i < Players.Count; i++)
         {
@@ -107,7 +127,8 @@ public partial class SixLineLogic
             p.LockedThisFrame = false;
             p.LastSettleChain = p.LastSettleClusters = p.RoundCount = 0;
             p.SentThisFrame = p.ReceivedThisFrame = 0;
-            if (p.Tri.State == PieceState.None && absFrame >= p.ResolveUntilFrame)
+            if (p.Tri.State == PieceState.None && absFrame >= p.ResolveUntilFrame
+                && (p.GarbageReadyFrame < 0 || p.PendingGarbage == 0))
                 DrawNext(p);
         }
 
@@ -239,7 +260,45 @@ public partial class SixLineLogic
             for (int c = 0; c < 3; c++)
                 Mix(ref h, p.Tri.PieceIds[c]);
         }
+        Mix(ref h, _firstTickFrame.HasValue ? _firstTickFrame.Value : -1L);
+        Mix(ref h, _fallStages.Length);
+        for (int i = 0; i < _fallStages.Length; i++)
+        {
+            Mix(ref h, _fallStages[i].StartFrame);
+            Mix(ref h, _fallStages[i].Speed.Raw);
+        }
+        for (int i = 0; i < Players.Count; i++)
+        {
+            Mix(ref h, Players[i].GarbageReadyFrame);
+            Mix(ref h, Players[i].GarbageWarningUntilFrame);
+        }
         return h;
+    }
+
+    private static FallStage[] BuildFallStages(cfg.DSixLineRule rules, IReadOnlyList<cfg.DSixLineFallSpeed> fallSpeeds)
+    {
+        if (fallSpeeds == null)
+            return new[] { new FallStage(0, rules.SlowFallSpeedMilli) };
+        if (fallSpeeds.Count == 0)
+            throw new System.ArgumentException("下落速度表至少需要 0 秒档", nameof(fallSpeeds));
+
+        const int framesPerSecond = 1000 / LogicFrameMs;
+        var stages = new FallStage[fallSpeeds.Count];
+        for (int i = 0; i < stages.Length; i++)
+        {
+            var row = fallSpeeds[i];
+            if (row == null || row.StartSeconds < 0 || row.StartSeconds > int.MaxValue / framesPerSecond
+                || row.FallSpeedMilli <= 0 || row.FallSpeedMilli > rules.FastFallSpeedMilli)
+                throw new System.ArgumentException("下落速度档位超出规则范围", nameof(fallSpeeds));
+            stages[i] = new FallStage(row.StartSeconds * framesPerSecond, row.FallSpeedMilli);
+        }
+        System.Array.Sort(stages, (a, b) => a.StartFrame.CompareTo(b.StartFrame));
+        if (stages[0].StartFrame != 0)
+            throw new System.ArgumentException("下落速度表必须从 0 秒开始", nameof(fallSpeeds));
+        for (int i = 1; i < stages.Length; i++)
+            if (stages[i].StartFrame == stages[i - 1].StartFrame || stages[i].Speed < stages[i - 1].Speed)
+                throw new System.ArgumentException("下落速度档位的时间不能重复，速度不能随时间降低", nameof(fallSpeeds));
+        return stages;
     }
 
     private static void ValidateRules(cfg.DSixLineRule rules)

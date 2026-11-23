@@ -40,7 +40,6 @@ public partial class SixLineView
             Events = new SlVisualEvent[_logic.Players[playerIndex].VisualEvents.Length],
             Started = new bool[_logic.Players[playerIndex].VisualEvents.Length],
             Done = new bool[_logic.Players[playerIndex].VisualEvents.Length],
-            EventFrom = new Vector3[_logic.Players[playerIndex].VisualEvents.Length],
             FinalIds = new int[_logic.TotalCells],
             FinalColors = new int[_logic.TotalCells],
             TriAnims = new CircleAnim[3],
