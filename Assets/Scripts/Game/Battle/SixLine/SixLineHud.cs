@@ -19,6 +19,8 @@ public sealed class SixLineHud
     private readonly int[] _lastChain = new int[2];
     private readonly SlTouchInput[] _inputs;
     private readonly TMP_Text _result;
+    private readonly TMP_Text _ready;
+    private int _lastReadyLabel = -1;
     private readonly TMP_Text[] _chainTexts = new TMP_Text[2];
     private readonly float[] _chainTimes = new float[2];
     private readonly TMP_Text[] _garbageWarnings = new TMP_Text[2];
@@ -34,6 +36,9 @@ public sealed class SixLineHud
         ActionButton(_root, "重开", new Vector2(.02f, .95f), new Vector2(.12f, 1f), restart);
         ActionButton(_root, "退出", new Vector2(.88f, .95f), new Vector2(.98f, 1f), exit);
         _result = Text(_root, "Result", "", 40, new Vector2(.2f, .43f), new Vector2(.8f, .57f));
+        _ready = Text(_root, "Ready", "", 64, new Vector2(.33f, .43f), new Vector2(.67f, .57f));
+        _ready.color = new Color(1f, .89f, .55f);
+        _ready.gameObject.SetActive(false);
         for (int i = 0; i < 2; i++)
         {
             var left = i == 0 ? .02f : .52f;
@@ -106,6 +111,20 @@ public sealed class SixLineHud
             return;
         _chainTexts[player].text = special ? $"同色全消 · {chain} 连锁" : chain > 1 ? $"{chain} 连锁" : "六连消除";
         _chainTimes[player] = .7f;
+    }
+
+    public void UpdateReady(int remainingFrames, int currentFrame, bool gameOver)
+    {
+        if (_root == null)
+            return;
+        var seconds = (remainingFrames * SixLineLogic.LogicFrameMs + 999) / 1000;
+        var label = gameOver ? -1 : seconds > 0 ? seconds : currentFrame < 8 ? 0 : -1;
+        if (_lastReadyLabel == label)
+            return;
+        _lastReadyLabel = label;
+        _ready.gameObject.SetActive(label >= 0);
+        if (label >= 0)
+            _ready.text = label == 0 ? "开始" : label.ToString();
     }
 
     public void UpdateEffects(float dt)

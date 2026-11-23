@@ -6,6 +6,7 @@ public partial class SixLineLogic
     public const int RollFrames = 2;
     public const int LandFrames = 1;
     public const int ClearFrames = 4;
+    private const int SpecialClearLeadFrames = 2;
     public static readonly Fix SettleGravity = Fix.FromDouble(0.48);
 
     private static Fix CellY(int row) => Fix.FromInt(row) * RowPitch + Half;
@@ -45,7 +46,7 @@ public partial class SixLineLogic
 
     private static void RecordVisual(Player p, SlVisualKind kind, int id, int color, Fix fromX, Fix fromY,
         Fix toX, Fix toY, int start, int duration, Fix pivotX = default, Fix pivotY = default,
-        Fix startSpeed = default, int chain = 0, bool special = false)
+        Fix startSpeed = default, int chain = 0, bool special = false, bool pattern = false)
     {
         if (p.VisualEventCount >= p.VisualEvents.Length)
             throw new InvalidOperationException("六连珠结算轨迹缓冲区不足");
@@ -53,7 +54,7 @@ public partial class SixLineLogic
         {
             Kind = kind, PieceId = id, Color = color, FromX = fromX, FromY = fromY,
             ToX = toX, ToY = toY, StartFrame = start, DurationFrames = duration,
-            PivotX = pivotX, PivotY = pivotY, StartSpeed = startSpeed, Chain = chain, Special = special,
+            PivotX = pivotX, PivotY = pivotY, StartSpeed = startSpeed, Chain = chain, Special = special, Pattern = pattern,
         };
         p.VisualEndFrame = Math.Max(p.VisualEndFrame, start + duration);
     }

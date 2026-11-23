@@ -52,6 +52,7 @@ public partial class SixLineLogic
 
     private readonly XRng _rng;
     private readonly byte[] _elim;
+    private readonly bool[] _patternCells;
     private readonly byte[] _visited;
     private readonly int[] _stack;
     private readonly int[] _cluster;
@@ -82,6 +83,7 @@ public partial class SixLineLogic
         _fallStages = BuildFallStages(rules, fallSpeeds);
         _rng = new XRng((ulong)seed ^ 0xD1B54A32D192ED03UL);
         _elim = new byte[TotalCells];
+        _patternCells = new bool[TotalCells];
         _visited = new byte[TotalCells];
         _stack = new int[TotalCells];
         _cluster = new int[TotalCells];

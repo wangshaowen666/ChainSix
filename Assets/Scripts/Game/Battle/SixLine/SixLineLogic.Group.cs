@@ -160,7 +160,8 @@ public partial class SixLineLogic
             {
                 tri.Y = stop;
                 tri.State = PieceState.Resting;
-                p.RestEndFrame = absFrame + GraceFrames;
+                // 留出一帧显示接触，再接上锁定轨迹，短按加速松开后也不会重新等满容错。
+                p.RestEndFrame = absFrame + (p.FastDropHeld ? 1 : GraceFrames);
             }
             else
                 tri.Y = nextY;
@@ -188,7 +189,26 @@ public partial class SixLineLogic
         VerticalFirst,
     }
 
-    private bool FindLockPlacement(Player p, out int row, out int slot, out LockPath path)
+    public bool TryGetLanding(Player p, out int row, out int slot)
+    {
+        var tri = p.Tri;
+        row = slot = -1;
+        if (GameOver || tri.State == PieceState.None)
+            return false;
+
+        var contactY = ContactY(p, tri.Rotation, tri.X, tri.Y);
+        return FindLockPlacement(p, contactY, out row, out slot, out _) && row + 1 < Rows;
+    }
+
+    internal static void GetLandingCell(int rotation, int row, int slot, int ball, out int cellRow, out int cellCol, out int colorSlot)
+    {
+        var up = (rotation & 1) == 0;
+        cellRow = row + ((ball == 2 ? up : !up) ? 1 : 0);
+        cellCol = ball == 2 ? SingleCol(cellRow, slot) : slot + ball;
+        colorSlot = BallColorSlot(rotation, ball);
+    }
+
+    private bool FindLockPlacement(Player p, Fix fromY, out int row, out int slot, out LockPath path)
     {
         var tri = p.Tri;
         row = Rows;
@@ -199,7 +219,7 @@ public partial class SixLineLogic
         for (int r = 0; r <= Rows; r++)
         {
             var targetY = Fix.FromInt(r);
-            var dy = targetY - tri.Y;
+            var dy = targetY - fromY;
             if (dy < -Fix.One || dy > Fix.One)
                 continue;
             for (int c = 0; c < SlotCount; c++)
@@ -214,7 +234,7 @@ public partial class SixLineLogic
                 var cost = dx * dx + dy * dy * RowPitch * RowPitch;
                 if (!floor && cost >= best)
                     continue;
-                if (!TryLockPath(p, targetX, targetY, out var candidatePath))
+                if (!TryLockPath(p, fromY, targetX, targetY, out var candidatePath))
                     continue;
 
                 row = r;
@@ -230,11 +250,10 @@ public partial class SixLineLogic
         return found;
     }
 
-    private bool TryLockPath(Player p, Fix toX, Fix toY, out LockPath path)
+    private bool TryLockPath(Player p, Fix fromY, Fix toX, Fix toY, out LockPath path)
     {
         var tri = p.Tri;
         var fromX = tri.X;
-        var fromY = tri.Y;
         path = LockPath.Direct;
         if (LockSegmentClear(p, fromX, fromY, toX, toY))
             return true;
@@ -289,15 +308,13 @@ public partial class SixLineLogic
         BeginPresentation(p);
         var tri = p.Tri;
         var rotation = tri.Rotation;
-        if (!FindLockPlacement(p, out var row, out var slot, out var path))
+        if (!FindLockPlacement(p, tri.Y, out var row, out var slot, out var path))
             p.Overflow = true;
         else
         {
             for (int ball = 0; ball < 3; ball++)
             {
-                var colorSlot = BallColorSlot(rotation, ball);
-                var r = ball == 2 ? ((rotation & 1) == 0 ? row + 1 : row) : ((rotation & 1) == 0 ? row : row + 1);
-                var c = ball == 2 ? SingleCol(r, slot) : slot + ball;
+                GetLandingCell(rotation, row, slot, ball, out var r, out var c, out var colorSlot);
                 BallPosition(rotation, tri.X, tri.Y, ball, out var fromX, out var fromY);
                 Place(p, r, c, tri.Colors[colorSlot], tri.PieceIds[colorSlot], fromX, fromY, path);
             }

@@ -19,6 +19,7 @@ public partial class SixLineView : BattleView
 {
     // ---- 灰盒布局（横屏 1920×1080）----
     private const float LogicStepSeconds = SixLineLogic.LogicFrameMs * .001f;
+    private const int ReadyFrames = 3000 / SixLineLogic.LogicFrameMs;
     private const float CellSize = 1.4f; // 格尺寸 = 圆直径
     private static float RowPitch => SixLineLogic.RowPitch.AsFloat;
     private float BoardHeightCells => (_logic.Rows - 1) * RowPitch + 1f;
@@ -46,7 +47,7 @@ public partial class SixLineView : BattleView
         _seed = GenerateSeed();
         _logic = new SixLineLogic(_seed, GameMgr.DataTable.TbSixLineRule.Get(1),
             GameMgr.DataTable.TbSixLineFallSpeed.DataList);
-        _driver = new SlLocalDriver(_logic);
+        _driver = new SlLocalDriver(_logic, ReadyFrames);
         _touchInputs = new[] { new SlTouchInput(0), new SlTouchInput(1) };
 
         _root = new GameObject("SixLineRoot").transform;
@@ -128,6 +129,7 @@ public partial class SixLineView : BattleView
         UpdateAnims(_p0, alpha, dt);
         UpdateAnims(_p1, alpha, dt);
         _hud?.UpdateEffects(dt);
+        _hud?.UpdateReady(_driver.ReadyFramesRemaining, _driver.CurFrameId, _logic.GameOver);
         if (_logic.GameOver && !_resultRevealed && !PresentationBusy())
         {
             _resultRevealed = true;
@@ -146,6 +148,7 @@ public partial class SixLineView : BattleView
             () => GameMgr.Battle.EnterBattle(BattleMode.SixLine),
             () => GameMgr.Event.Send(GameEvent.ProcedureExitBattle));
         _hud.Refresh(_logic, _seed, !PresentationBusy());
+        _hud.UpdateReady(_driver.ReadyFramesRemaining, _driver.CurFrameId, _logic.GameOver);
     }
 
     private void FitCamera()

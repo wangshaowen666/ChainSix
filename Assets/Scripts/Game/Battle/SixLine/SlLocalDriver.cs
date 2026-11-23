@@ -17,6 +17,8 @@ using UnityEngine;
 /// </summary>
 public class SlLocalDriver : IUpdateable
 {
+    private const int MaxCatchUpFrames = 4;
+
     private readonly SixLineLogic _logic;
     private readonly List<ISlInputSource> _sources = new List<ISlInputSource>();
     private readonly List<SlInput> _pending = new List<SlInput>(32); // 边缘事件不因逻辑帧边界丢失
@@ -26,6 +28,7 @@ public class SlLocalDriver : IUpdateable
 
     public bool Paused { get; private set; }
     public int CurFrameId { get; private set; }
+    public int ReadyFramesRemaining { get; private set; }
 
     /// <summary>Tick 后携带帧号触发，表现层在此做视图对账</summary>
     public event Action<int> OnFrame;
@@ -33,9 +36,10 @@ public class SlLocalDriver : IUpdateable
     /// <summary>每渲染帧触发（alpha = 帧内进度 0~1）</summary>
     public event Action<float, float> OnRenderFrame;
 
-    public SlLocalDriver(SixLineLogic logic)
+    public SlLocalDriver(SixLineLogic logic, int readyFrames = 0)
     {
         _logic = logic;
+        ReadyFramesRemaining = Math.Max(0, readyFrames);
         CoreMgr.Update.RegisterUpdate(this);
     }
 
@@ -62,17 +66,24 @@ public class SlLocalDriver : IUpdateable
 
         for (int i = 0; i < _sources.Count; i++)
             _sources[i].Collect(_pending);
+        if (ReadyFramesRemaining > 0)
+            _pending.Clear();
 
-        // 前台长卡顿按真实时间追帧；失焦已在上面丢弃预算。
+        // 本地对局丢弃长卡顿的超额时间，避免一帧内补跑和补播整段操作。
         var now = Time.realtimeSinceStartupAsDouble;
         if (_lastRealTime < 0) _lastRealTime = now;
-        _frameTimer += (float)((now - _lastRealTime) * 1000.0);
-        var deltaSeconds = (float)(now - _lastRealTime);
+        var elapsedMs = (float)Math.Min((now - _lastRealTime) * 1000.0, MaxCatchUpFrames * SixLineLogic.LogicFrameMs);
+        _frameTimer += elapsedMs;
         _lastRealTime = now;
 
         while (_frameTimer >= SixLineLogic.LogicFrameMs)
         {
             _frameTimer -= SixLineLogic.LogicFrameMs;
+            if (ReadyFramesRemaining > 0)
+            {
+                ReadyFramesRemaining--;
+                continue;
+            }
             for (int i = 0; i < _sources.Count; i++)
                 _sources[i].CollectHeld(_pending);
             CurFrameId = _nextFrameId++;
@@ -87,7 +98,7 @@ public class SlLocalDriver : IUpdateable
             }
         }
 
-        OnRenderFrame?.Invoke(Mathf.Clamp01(_frameTimer / SixLineLogic.LogicFrameMs), deltaSeconds);
+        OnRenderFrame?.Invoke(Mathf.Clamp01(_frameTimer / SixLineLogic.LogicFrameMs), elapsedMs * .001f);
     }
 
     public void Pause()

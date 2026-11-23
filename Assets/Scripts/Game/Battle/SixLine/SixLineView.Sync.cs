@@ -36,6 +36,7 @@ public partial class SixLineView
             Array.Copy(p.Board.Cells, bv.FinalColors, _logic.TotalCells);
         }
 
+        SyncBoardGuides(p, bv);
         if (bv.Playing || p.Tri.State == SixLineLogic.PieceState.None)
             return;
         var tri = p.Tri;
@@ -58,6 +59,34 @@ public partial class SixLineView
         bv.TargetAngle = -tri.RotationTurns * 60f;
     }
 
+    private void SyncBoardGuides(SixLineLogic.Player player, BoardView board)
+    {
+        int row = 0, slot = 0;
+        var showLanding = !board.Playing && _logic.TryGetLanding(player, out row, out slot);
+        if (board.LandingOutline.activeSelf != showLanding)
+            board.LandingOutline.SetActive(showLanding);
+        if (showLanding)
+        {
+            for (int i = 0; i < board.LandingRings.Length; i++)
+            {
+                SixLineLogic.GetLandingCell(player.Tri.Rotation, row, slot, i, out var cellRow, out var cellCol, out var colorSlot);
+                var ring = board.LandingRings[i];
+                ring.transform.localPosition = CellLocal(cellRow, cellCol, board.Cell, .18f);
+                var color = PieceColor(player.Tri.Colors[colorSlot]);
+                color.a = .56f;
+                ring.sharedMaterial = ViewMats.GetMat(color);
+            }
+        }
+
+        if (board.Playing)
+            return;
+        var dangerStart = _logic.RowStart(_logic.Rows - _logic.DangerRows);
+        var danger = false;
+        for (int i = dangerStart; i < _logic.TotalCells && !danger; i++)
+            danger = player.Board.Cells[i] != SixLineLogic.EmptyColor;
+        board.Danger.sharedMaterial = ViewMats.GetMat(danger ? DangerAlert : DangerIdle);
+    }
+
     private CircleAnim GetCircle(BoardView bv, int id, int color, Vector3 position)
     {
         if (bv.Live.TryGetValue(id, out var circle))
@@ -71,7 +100,7 @@ public partial class SixLineView
         else
         {
             var tr = MakeCircle(bv.Root, "Circle", bv.Cell * .96f, Color.white);
-            circle = new CircleAnim { Tr = tr, Mr = tr.GetComponent<MeshRenderer>() };
+            circle = new CircleAnim { Tr = tr, Mr = tr.GetComponent<MeshRenderer>(), Mesh = tr.GetComponent<MeshFilter>() };
         }
         circle.Id = id;
         circle.Color = color;
@@ -88,6 +117,10 @@ public partial class SixLineView
     {
         bv.Live.Remove(circle.Id);
         circle.Tr.gameObject.SetActive(false);
+        if (circle.Mesh.sharedMesh != CircleMesh())
+            circle.Mesh.sharedMesh = CircleMesh();
+        if (circle.Mr.HasPropertyBlock())
+            circle.Mr.SetPropertyBlock(null);
         circle.Id = 0;
         bv.Free.Add(circle);
     }

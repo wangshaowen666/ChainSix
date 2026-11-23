@@ -43,6 +43,7 @@ class Program
             var tables = new Tables(n => new ByteBuf(File.ReadAllBytes(Path.Combine(ProjectRoot, "Assets/Res/LubanData/Bin", n + ".bytes"))));
             var logic = new SixLineLogic(1, tables.TbSixLineRule.Get(1));
             Assert(logic.Rows == 12 && logic.Columns == 10 && logic.ClearCount == 6 && logic.ColorMax == 5, "reference rules changed");
+            Assert(logic.GraceFrames == 4, "reference landing grace changed");
             var half = Fix.FromDouble(.5);
             var distanceSquared = half * half + SixLineLogic.RowPitch * SixLineLogic.RowPitch;
             Assert(Math.Abs(distanceSquared.Raw - Fix.One.Raw) <= 2, "triangle is not equilateral");
@@ -159,6 +160,40 @@ class Program
             Call(l,"ResolveGarbage");var pending=l.Players[1].PendingGarbage;
             l.Tick(1,null);Assert(pending==3&&l.Players[1].PendingGarbage==pending&&p.RoundCount==0&&p.SentThisFrame==0,"stale result repeated");
         });
+        Test("hexagon lights before the rest of its color clears", () =>
+        {
+            var logic = New();
+            var player = logic.Players[0];
+            foreach (var cell in new[] { (0, 2), (0, 3), (1, 1), (1, 3), (2, 2), (2, 3), (0, 8) })
+                player.Board.Set(cell.Item1, cell.Item2, 4);
+            player.Board.Set(1, 2, 3);
+            Call(logic, "BeginPresentation", player);
+            var center = player.Board.PieceIds[logic.RowStart(1) + 2];
+            var unrelatedGreen = player.Board.PieceIds[logic.RowStart(0) + 8];
+            Call(logic, "SettleChains", player);
+            int patternCount = 0, collected = 0;
+            for (int i = 0; i < player.VisualEventCount; i++)
+            {
+                var visual = player.VisualEvents[i];
+                if (visual.Kind == SlVisualKind.Clear)
+                {
+                    Assert(visual.PieceId != center && visual.Special, "special color filter cleared the center of the wrong color");
+                    if (visual.Pattern)
+                    {
+                        patternCount++;
+                        Assert(visual.StartFrame == 0 && visual.PieceId != unrelatedGreen, "hexagon did not light first");
+                    }
+                    else
+                    {
+                        collected++;
+                        Assert(visual.PieceId == unrelatedGreen && visual.StartFrame > 0, "remote ball missed the second phase");
+                    }
+                }
+                if (visual.Kind == SlVisualKind.Fall)
+                    Assert(visual.StartFrame >= SixLineLogic.ClearFrames + 2, "settling interrupted the full-color clear");
+            }
+            Assert(patternCount == 6 && collected == 1, "hexagon and color clear were not represented separately");
+        });
         Test("settling leaves no unsupported balls above the floor",()=>{
             foreach(var config in new[]{Rules(),Rules((1,13),(2,9))}){
                 var l=new SixLineLogic(1,config);var p=l.Players[0];p.Board.Set(1,2,1);Call(l,"SettlePass",p);
@@ -172,11 +207,25 @@ class Program
                 }
             }
         });
-        Test("danger line, draw, terminal freeze",()=>{
-            var l=New();l.Players[0].Board.Set(l.Rows-l.DangerRows,0,1);l.Tick(1,null);
-            Assert(l.GameOver&&l.WinnerIndex==1,"winner");var hash=l.StateHash();l.Tick(2,null);Assert(hash==l.StateHash(),"terminal mutated");
-            l=New();for(int i=0;i<2;i++)l.Players[i].Board.Set(l.Rows-l.DangerRows,0,1);l.Tick(1,null);
-            Assert(l.GameOver&&l.WinnerIndex==-1,"draw");
+        Test("danger zone warns before ceiling loss and terminal freeze", () =>
+        {
+            var logic = New();
+            var board = logic.Players[0].Board;
+            board.Set(logic.Rows - 2, 0, 1);
+            logic.Tick(1, null);
+            Assert(!logic.GameOver, "entering the warning zone must leave time to recover");
+            board.Set(logic.Rows - 1, 0, 1);
+            logic.Tick(2, null);
+            Assert(logic.GameOver && logic.WinnerIndex == 1, "ceiling loss did not pick the opponent");
+            var hash = logic.StateHash();
+            logic.Tick(3, null);
+            Assert(hash == logic.StateHash(), "terminal state changed");
+
+            logic = New();
+            foreach (var player in logic.Players)
+                player.Board.Set(logic.Rows - 1, 0, 1);
+            logic.Tick(1, null);
+            Assert(logic.GameOver && logic.WinnerIndex == -1, "simultaneous ceiling loss must draw");
         });
         Test("out of board lock cannot discard balls silently",()=>{
             var l=New();var p=l.Players[0];p.Tri.Y=Fix.FromInt(l.Rows);Call(l,"Collapse",p);Call(l,"CheckGameOver");
@@ -313,6 +362,28 @@ class Program
             var nextCenter = p.Tri.Y + Fix.FromInt(7) / Fix.FromInt(6);
             Assert(Math.Abs(center.Raw - nextCenter.Raw) <= 2, "rotation moved triangle center");
         });
+        Test("acceleration on contact locks after release without adding delay", () =>
+        {
+            var logic = New();
+            var player = logic.Players[0];
+            player.Tri.Y = Fix.FromDouble(.4);
+            logic.Tick(1, new[] { new SlInput { PlayerIndex = 0, OpType = SlOp.FastDrop } });
+            Assert(player.Tri.State == SixLineLogic.PieceState.Resting && player.Tri.Y == Fix.Zero,
+                "fast drop skipped the contact frame");
+            logic.Tick(2, null);
+            Assert(player.LockedThisFrame && player.Tri.State == SixLineLogic.PieceState.None,
+                "released fast drop incorrectly resumed the normal lock wait");
+
+            logic = New();
+            player = logic.Players[0];
+            player.Tri.Y = logic.SlowFallSpeed;
+            logic.Tick(1, null);
+            Assert(player.Tri.State == SixLineLogic.PieceState.Resting && player.RestEndFrame == 1 + logic.GraceFrames,
+                "ordinary contact lost its adjustment window");
+            logic.Tick(2, new[] { new SlInput { PlayerIndex = 0, OpType = SlOp.MoveRight } });
+            Assert(player.Tri.X == Fix.FromInt(4) + logic.MoveSpeed && !player.LockedThisFrame,
+                "the adjustment window blocked movement");
+        });
         Test("upright triangle lands intact beside a floor pile", () =>
         {
             foreach (var mirrored in new[] { false, true })
@@ -381,6 +452,47 @@ class Program
             Assert(a.Kind == SlVisualKind.Place && a.FromY == a.ToY && a.ToX > a.FromX, "first leg must move off the support");
             Assert(b.Kind == SlVisualKind.Fall && b.PieceId == leftBall && b.FromX == a.ToX && b.FromY == a.ToY
                 && b.ToX == b.FromX && b.ToY < b.FromY, "second leg must drop without cutting the corner");
+        });
+        Test("landing outline predicts the same cells as lock", () =>
+        {
+            foreach (int rotation in new[] { 0, 1 })
+            {
+                var logic = New();
+                var player = logic.Players[0];
+                player.Board.Set(0, 2, 1);
+                player.Tri.Rotation = rotation;
+                player.Tri.X = Fix.FromDouble(4.25);
+                var initialHash = logic.StateHash();
+                Assert(logic.TryGetLanding(player, out var row, out var slot), "valid landing missing from outline");
+                Assert(logic.StateHash() == initialHash, "preview mutated the simulation");
+                var preview = new HashSet<int>();
+                for (int i = 0; i < 3; i++)
+                {
+                    SixLineLogic.GetLandingCell(rotation, row, slot, i, out var cellRow, out var cellCol, out _);
+                    preview.Add(logic.RowStart(cellRow) + cellCol);
+                }
+                var fastDrop = new[] { new SlInput { PlayerIndex = 0, OpType = SlOp.FastDrop } };
+                for (int frame = 1; frame <= 20 && !player.LockedThisFrame; frame++)
+                    logic.Tick(frame, fastDrop);
+                Assert(player.LockedThisFrame && !player.Overflow, "projected placement did not lock");
+                var actual = new HashSet<int>();
+                for (int i = 0; i < player.VisualEventCount; i++)
+                {
+                    var visual = player.VisualEvents[i];
+                    if (visual.Kind != SlVisualKind.Place && visual.Kind != SlVisualKind.Fall)
+                        continue;
+                    if (Array.IndexOf(player.Tri.PieceIds, visual.PieceId) < 0)
+                        continue;
+                    // 只取首次入板轨迹的终点，后继滚落属于棋盘沉降。
+                    if (visual.StartFrame >= SixLineLogic.SnapFrames && visual.Kind != SlVisualKind.Place
+                        && visual.FromY.AsFloat - visual.ToY.AsFloat > SixLineLogic.RowPitch.AsFloat)
+                        continue;
+                    var cellRow = (int)Math.Round((visual.ToY.AsFloat - .5f) / SixLineLogic.RowPitch.AsFloat);
+                    var cellCol = (int)Math.Round(visual.ToX.AsFloat - (SixLineLogic.RowIsWide(cellRow) ? .5f : 1f));
+                    actual.Add(logic.RowStart(cellRow) + cellCol);
+                }
+                Assert(preview.IsSubsetOf(actual), "outline does not match initial placement");
+            }
         });
         Test("roll records a circular support path and crest contact", () =>
         {
@@ -504,6 +616,30 @@ class Program
             UnityEngine.Time.realtimeSinceStartupAsDouble=200.06;driver.MyUpdate(.06f,.06f);
             Assert(driver.CurFrameId==7&&logic.Players[0].Tri.X==Fix.FromDouble(3.25),"focus loss retained touch input");
             driver.Dispose();Assert(!CoreMgr.Update.Registered.Contains(driver),"driver remained registered");
+        });
+        Test("ready countdown blocks early input and caps foreground catch-up", () =>
+        {
+            var logic = New();
+            var touch = new SlTouchInput(0);
+            var driver = new SlLocalDriver(logic, 6);
+            driver.RegisterInput(touch);
+            var triangle = logic.Players[0].Tri;
+            var before = triangle.Y;
+            UnityEngine.Time.realtimeSinceStartupAsDouble = 0;
+            driver.MyUpdate(0, 0);
+            touch.Press(SlOp.RotateCW);
+            UnityEngine.Time.realtimeSinceStartupAsDouble = 1;
+            driver.MyUpdate(1, 1);
+            Assert(driver.ReadyFramesRemaining == 2 && driver.CurFrameId == 0 && triangle.Y == before,
+                "stalled update skipped the ready countdown");
+            UnityEngine.Time.realtimeSinceStartupAsDouble = 1.101;
+            driver.MyUpdate(.101f, .101f);
+            Assert(driver.ReadyFramesRemaining == 0 && driver.CurFrameId == 0, "countdown advanced gameplay");
+            UnityEngine.Time.realtimeSinceStartupAsDouble = 2;
+            driver.MyUpdate(.899f, .899f);
+            Assert(driver.CurFrameId == 4 && triangle.Rotation == 0 && triangle.Y == before - logic.SlowFallSpeed * Fix.FromInt(4),
+                "catch-up exceeded the budget or replayed ready input");
+            driver.Dispose();
         });
         Test("driver terminal frame stops catch-up while render continues",()=>{
             var logic=New();logic.Players[0].Board.Set(logic.Rows-1,0,1);

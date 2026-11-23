@@ -29,6 +29,9 @@ public partial class SixLineView
     public static Color PieceColor(int color) => s_palette[color - 1];
 
     private static Mesh _circleMesh; // 圆盘网格（半径 0.5，全局共享）
+    private static Mesh _landingRingMesh;
+    private static readonly Color DangerIdle = new Color(.9f, .2f, .2f, .15f);
+    private static readonly Color DangerAlert = new Color(1f, .36f, .12f, .32f);
 
     private BoardView BuildBoard(string name, Vector2 origin, float cell, int playerIndex)
     {
@@ -56,8 +59,22 @@ public partial class SixLineView
             .localPosition = new Vector3(w * 0.5f, h * 0.5f, 0.5f);
 
         var dh = h - GridY(_logic.Rows - _logic.DangerRows) * cell;
-        MakeQuad(bv.Root, "Danger", w, dh, new Color(0.9f, 0.2f, 0.2f, 0.15f))
-            .localPosition = new Vector3(w * 0.5f, h - dh * 0.5f, 0.3f);
+        var danger = MakeQuad(bv.Root, "Danger", w, dh, DangerIdle);
+        danger.localPosition = new Vector3(w * 0.5f, h - dh * 0.5f, 0.3f);
+        bv.Danger = danger.GetComponent<MeshRenderer>();
+        MakeQuad(bv.Root, "Ceiling", w, cell * .04f, new Color(.99f, .66f, .40f, .85f))
+            .localPosition = new Vector3(w * .5f, h, .27f);
+
+        bv.LandingOutline = new GameObject("LandingOutline");
+        bv.LandingOutline.transform.SetParent(bv.Root, false);
+        bv.LandingRings = new MeshRenderer[3];
+        for (int i = 0; i < bv.LandingRings.Length; i++)
+        {
+            var ring = MakeCircle(bv.LandingOutline.transform, $"Ring_{i}", cell * .96f, Color.white);
+            ring.GetComponent<MeshFilter>().sharedMesh = LandingRingMesh();
+            bv.LandingRings[i] = ring.GetComponent<MeshRenderer>();
+        }
+        bv.LandingOutline.SetActive(false);
 
         // 视觉圈池：TotalCells 格 + 3 颗下落组，先全部隐藏入池
         for (int i = 0; i < _logic.TotalCells + 3; i++)
@@ -68,6 +85,7 @@ public partial class SixLineView
                 Color = 0,
             };
             a.Mr = a.Tr.GetComponent<MeshRenderer>();
+            a.Mesh = a.Tr.GetComponent<MeshFilter>();
             a.Tr.gameObject.SetActive(false);
             bv.Free.Add(a);
         }
@@ -126,5 +144,34 @@ public partial class SixLineView
         _circleMesh = new Mesh { vertices = verts, triangles = tris };
         _circleMesh.RecalculateNormals();
         return _circleMesh;
+    }
+
+    private static Mesh LandingRingMesh()
+    {
+        if (_landingRingMesh != null)
+            return _landingRingMesh;
+
+        const int segments = 24;
+        var vertices = new Vector3[segments * 2];
+        var triangles = new int[segments * 6];
+        for (int i = 0; i < segments; i++)
+        {
+            var angle = i * (Mathf.PI * 2f / segments);
+            var direction = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
+            var outer = i * 2;
+            var next = (outer + 2) % vertices.Length;
+            vertices[outer] = direction * .5f;
+            vertices[outer + 1] = direction * .42f;
+            var index = i * 6;
+            triangles[index] = outer;
+            triangles[index + 1] = next;
+            triangles[index + 2] = outer + 1;
+            triangles[index + 3] = next;
+            triangles[index + 4] = next + 1;
+            triangles[index + 5] = outer + 1;
+        }
+        _landingRingMesh = new Mesh { vertices = vertices, triangles = triangles };
+        _landingRingMesh.RecalculateNormals();
+        return _landingRingMesh;
     }
 }

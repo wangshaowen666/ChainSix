@@ -53,4 +53,5 @@ public struct SlVisualEvent
     public Fix PivotX;
     public Fix PivotY;
     public Fix StartSpeed;
+    public bool Pattern;
 }

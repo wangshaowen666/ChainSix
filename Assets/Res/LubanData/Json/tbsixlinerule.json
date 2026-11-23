@@ -6,7 +6,7 @@
     "dangerRows": 2,
     "colorCount": 5,
     "clearCount": 6,
-    "graceFrames": 10,
+    "graceFrames": 4,
     "moveSpeedMilli": 250,
     "slowFallSpeedMilli": 80,
     "fastFallSpeedMilli": 1000,

@@ -51,6 +51,7 @@ public partial class SixLineLogic
         var mask = 0;
         patterns = 0;
         var cells = p.Board.Cells;
+        System.Array.Clear(_patternCells, 0, _patternCells.Length);
 
         // ---- 直线三轴 ----
         for (int axis = 0; axis < 3; axis++)
@@ -88,6 +89,12 @@ public partial class SixLineLogic
                     {
                         mask |= 1 << (color - 1);
                         patterns++;
+                        var index = idx;
+                        for (int step = 0; step < count; step++)
+                        {
+                            _patternCells[index] = true;
+                            index = Neighbor(_rowOf[index], _colOf[index], fwd);
+                        }
                     }
                 }
             }
@@ -112,6 +119,10 @@ public partial class SixLineLogic
                 {
                     mask |= 1 << (x - 1);
                     patterns++;
+                    MarkPair(rr, c);
+                    _patternCells[RowStart(rr) + c + 2] = true;
+                    MarkPair(rr + 1, m0);
+                    _patternCells[RowStart(rr + 2) + s] = true;
                 }
 
                 // 上3中2下1：中 2 在 rr-1、单在 rr-2
@@ -119,6 +130,10 @@ public partial class SixLineLogic
                 {
                     mask |= 1 << (x - 1);
                     patterns++;
+                    MarkPair(rr, c);
+                    _patternCells[RowStart(rr) + c + 2] = true;
+                    MarkPair(rr - 1, m0);
+                    _patternCells[RowStart(rr - 2) + s] = true;
                 }
             }
         }
@@ -142,6 +157,10 @@ public partial class SixLineLogic
                         continue;
                     mask |= 1 << (x - 1);
                     patterns++;
+                    MarkPair(r, c);
+                    MarkPair(r - 2, c);
+                    _patternCells[RowStart(r - 1) + c - 1] = true;
+                    _patternCells[RowStart(r - 1) + c + 1] = true;
                 }
             }
             else
@@ -160,6 +179,10 @@ public partial class SixLineLogic
                         continue;
                     mask |= 1 << (x - 1);
                     patterns++;
+                    MarkPair(r, c);
+                    MarkPair(r - 2, c);
+                    _patternCells[RowStart(r - 1) + c] = true;
+                    _patternCells[RowStart(r - 1) + c + 2] = true;
                 }
             }
         }
@@ -175,6 +198,12 @@ public partial class SixLineLogic
         }
 
         return mask;
+    }
+
+    private void MarkPair(int row, int col)
+    {
+        var index = RowStart(row) + col;
+        _patternCells[index] = _patternCells[index + 1] = true;
     }
 
     private bool Match2(int[] cells, int row, int col, int color)
@@ -249,9 +278,14 @@ public partial class SixLineLogic
             var row = _rowOf[i];
             var col = _colOf[i];
             var color = cells[i];
+            var specialColor = (special & (1 << (color - 1))) != 0;
+            var pattern = _patternCells[i];
+            // 触发图形先亮起，同色棋子随后消失，统一等到本轮最后一条清除轨迹结束再沉降。
+            var delay = specialColor && !pattern ? SpecialClearLeadFrames : 0;
+            var duration = pattern ? ClearFrames + SpecialClearLeadFrames : ClearFrames;
             RecordVisual(p, SlVisualKind.Clear, p.Board.PieceIds[i], color, CellCenterX(row, col), CellY(row),
-                CellCenterX(row, col), CellY(row), start, ClearFrames,
-                chain: p.RoundCount + 1, special: special != 0);
+                CellCenterX(row, col), CellY(row), start + delay, duration,
+                chain: p.RoundCount + 1, special: specialColor, pattern: pattern);
             cells[i] = EmptyColor;
             p.Board.PieceIds[i] = 0;
             _elim[i] = 0;

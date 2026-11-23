@@ -74,13 +74,10 @@ public partial class SixLineLogic
         {
             var p = Players[i];
             p.Lost = p.Overflow;
-            for (int r = Rows - DangerRows; r < Rows && !p.Lost; r++)
-                for (int c = 0; c < RowCells(r); c++)
-                    if (p.Board.Get(r, c) != EmptyColor)
-                    {
-                        p.Lost = true;
-                        break;
-                    }
+            // 危险区给玩家留出救场空间，稳定棋盘到达最顶行才触发顶线败北。
+            var ceiling = Rows - 1;
+            for (int c = 0; c < RowCells(ceiling) && !p.Lost; c++)
+                p.Lost = p.Board.Get(ceiling, c) != EmptyColor;
         }
 
         if (!Players[0].Lost && !Players[1].Lost)

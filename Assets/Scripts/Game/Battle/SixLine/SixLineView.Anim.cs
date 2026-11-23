@@ -3,10 +3,14 @@ using UnityEngine;
 
 public partial class SixLineView
 {
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+
     private class CircleAnim
     {
         public Transform Tr;
         public MeshRenderer Mr;
+        public MeshFilter Mesh;
         public int Id;
         public int Color;
         public Vector3 Pos;
@@ -41,6 +45,10 @@ public partial class SixLineView
         public int[] FinalColors;
         public int ReconcileStamp;
         public int LastChain;
+        public GameObject LandingOutline;
+        public MeshRenderer[] LandingRings;
+        public MeshRenderer Danger;
+        public readonly MaterialPropertyBlock ClearTint = new MaterialPropertyBlock();
     }
 
     private void UpdateAnims(BoardView bv, float alpha, float dt)
@@ -82,7 +90,7 @@ public partial class SixLineView
                 if (e.Kind == SlVisualKind.Clear && e.Chain > bv.LastChain)
                 {
                     bv.LastChain = e.Chain;
-                    _hud?.ShowChain(bv.PlayerIndex, e.Chain, e.Special);
+                    _hud?.ShowChain(bv.PlayerIndex, e.Chain, IsSpecialChain(bv, i));
                 }
             }
             var u = Mathf.Clamp01((time - e.StartFrame * LogicStepSeconds) / (e.DurationFrames * LogicStepSeconds));
@@ -132,12 +140,53 @@ public partial class SixLineView
                     a.Tr.localScale = new Vector3(1f + squash, 1f - squash, 1f) * (bv.Cell * .96f);
                     break;
                 case SlVisualKind.Clear:
-                    var size = u < .35f ? 1f + u * .4f : (1f - u) / .65f * 1.14f;
+                    if (e.Special)
+                    {
+                        UpdateSpecialClear(bv, a, e, u);
+                        break;
+                    }
+                    var size = u < .35f ? Mathf.Lerp(1f, 1.10f, u / .35f) : (1f - u) / .65f * 1.10f;
                     a.Tr.localScale = Vector3.one * (bv.Cell * .96f * size);
-                    a.Mr.sharedMaterial = ViewMats.GetMat(u < .4f ? Color.white : s_palette[a.Color - 1]);
+                    a.Mr.sharedMaterial = ViewMats.GetMat(u < .25f ? Color.white : s_palette[a.Color - 1]);
                     break;
             }
             a.Tr.localPosition = a.Pos;
         }
+    }
+
+    private static void UpdateSpecialClear(BoardView board, CircleAnim circle, SlVisualEvent visual, float progress)
+    {
+        var flash = visual.Pattern && progress < .33f;
+        var ring = flash ? CircleMesh() : LandingRingMesh();
+        if (circle.Mesh.sharedMesh != ring)
+            circle.Mesh.sharedMesh = ring;
+        var color = s_palette[circle.Color - 1];
+        var size = 1f;
+        if (flash)
+        {
+            var pulse = Mathf.Sin(progress / .33f * Mathf.PI);
+            color = Color.Lerp(color, Color.white, .45f + .4f * pulse);
+            size += .15f * pulse;
+        }
+        else
+        {
+            var fade = visual.Pattern ? Mathf.InverseLerp(.33f, 1f, progress) : progress;
+            color = Color.Lerp(color, Color.white, .32f);
+            color.a = 1f - fade;
+            size += .18f * fade;
+        }
+        board.ClearTint.SetColor(ColorId, color);
+        board.ClearTint.SetColor(BaseColorId, color);
+        circle.Mr.SetPropertyBlock(board.ClearTint);
+        circle.Tr.localScale = Vector3.one * (board.Cell * .96f * size);
+    }
+
+    private static bool IsSpecialChain(BoardView board, int first)
+    {
+        var chain = board.Events[first].Chain;
+        for (int i = first; i < board.EventCount && board.Events[i].Chain == chain; i++)
+            if (board.Events[i].Special)
+                return true;
+        return false;
     }
 }
