@@ -68,13 +68,13 @@ MonoBehaviour:
       - m_Id: 31cadf71602a44e1c9f6b49960d1bac0
         m_Value: http://[PrivateIpAddress]:[HostingServicePort]
       - m_Id: 3ea6c2e4a980e4296b4e5f624f45399c
-        m_Value: '{Remote.BuildPath}/catalog'
+        m_Value: '[Remote.BuildPath]/catalog'
       - m_Id: 6dafe219fc7434a5aaa22e01b562c17c
         m_Value: ServerData/[BuildTarget]
       - m_Id: 96b06d86eb4564ca9864b9d2a65620a9
         m_Value: '[UnityEngine.AddressableAssets.Addressables.BuildPath]/[BuildTarget]'
       - m_Id: b506c82ad033c402d8ae152c8b595dc4
-        m_Value: '{Remote.LoadPath}/catalog'
+        m_Value: '[Remote.LoadPath]/catalog'
       - m_Id: cf5c339de925d4d098d446fb5fb3fd56
         m_Value: '[UnityEditor.EditorUserBuildSettings.activeBuildTarget]'
     m_ProfileEntryNames:

@@ -13,7 +13,8 @@ public enum BattleMode : byte
 {
     TowerDefense,     // 帧同步塔防
     VampireSurvivor,  // 吸血鬼幸存者
-    SixLine,          // 六连珠（Puyo 式双棋盘垃圾子对战）
+    SixLine,          // 六连珠双人对战
+    SixLineEndless,   // 六连珠无尽模式
 }
 
 public abstract class BattleView 

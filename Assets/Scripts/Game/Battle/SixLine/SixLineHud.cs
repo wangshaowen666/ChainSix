@@ -6,110 +6,192 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
-/// <summary>BattlePanel 内的灰盒控件；只渲染状态并写入输入源。</summary>
+/// <summary>六连珠的竖屏布局、对局状态及触控入口。</summary>
 public sealed class SixLineHud
 {
+    private static readonly Color CardColor = new Color(.15f, .18f, .24f);
+    private static readonly Color ButtonColor = new Color(.20f, .26f, .35f);
+    private static readonly Color Gold = new Color(1f, .84f, .47f);
+    private readonly RectTransform _layer;
+    private readonly RectTransform _safeArea;
     private RectTransform _root;
     private readonly TMP_FontAsset _font;
+    private readonly SixLineArt _art;
+    private readonly SlTouchInput _input;
     private readonly TMP_Text _status;
-    private readonly TMP_Text[] _players = new TMP_Text[2];
-    private readonly Image[][] _previews = new Image[2][];
-    private static Sprite s_previewCircle;
-    private readonly RectTransform[] _controls = new RectTransform[2];
-    private readonly int[] _lastChain = new int[2];
-    private readonly SlTouchInput[] _inputs;
+    private readonly TMP_Text _endlessStats;
     private readonly TMP_Text _result;
     private readonly TMP_Text _ready;
-    private int _lastReadyLabel = -1;
+    private readonly TMP_Text _warning;
+    private readonly RectTransform _controls;
+    private readonly Image[] _preview = new Image[3];
     private readonly TMP_Text[] _chainTexts = new TMP_Text[2];
     private readonly float[] _chainTimes = new float[2];
-    private readonly TMP_Text[] _garbageWarnings = new TMP_Text[2];
-    private readonly int[] _warningCounts = new int[2];
+    private Vector2 _lastSafeSize;
+    private int _lastReadyLabel = -1;
+    private int _lastSecond = -1;
+    private int _lastSettleFrame = -1;
+    private int _bestChain;
+    private int _warningCount;
+    private long _cleared;
+    private bool _ended;
 
-    public SixLineHud(Transform parent, TMP_FontAsset font, SlTouchInput[] inputs, Action restart, Action exit)
+    public RectTransform MainBoardSlot { get; }
+    public RectTransform OpponentBoardSlot { get; }
+
+    public SixLineHud(Transform parent, TMP_FontAsset font, SixLineArt art, bool endless, SlTouchInput input, Action restart, Action exit)
     {
+        _art = art;
         _font = font != null ? font : TMP_Settings.defaultFontAsset;
-        _inputs = inputs;
-        _root = Rect(parent, "SixLineHud", Vector2.zero, Vector2.one);
-        _root.gameObject.AddComponent<SafeArea>();
-        _status = Text(_root, "Status", "", 22, new Vector2(.27f, .95f), new Vector2(.73f, 1f));
-        ActionButton(_root, "重开", new Vector2(.02f, .95f), new Vector2(.12f, 1f), restart);
-        ActionButton(_root, "退出", new Vector2(.88f, .95f), new Vector2(.98f, 1f), exit);
-        _result = Text(_root, "Result", "", 40, new Vector2(.2f, .43f), new Vector2(.8f, .57f));
-        _ready = Text(_root, "Ready", "", 64, new Vector2(.33f, .43f), new Vector2(.67f, .57f));
-        _ready.color = new Color(1f, .89f, .55f);
-        _ready.gameObject.SetActive(false);
-        for (int i = 0; i < 2; i++)
+        _input = input;
+        _layer = Rect(parent, "SixLineLayer", Vector2.zero, Vector2.one);
+        if (_art.Background != null)
         {
-            var left = i == 0 ? .02f : .52f;
-            _players[i] = Text(_root, "P" + i, "", 20, new Vector2(left, .88f), new Vector2(left + .46f, .95f));
-            _chainTexts[i] = Text(_root, "Chain" + i, "", 30, new Vector2(left, .705f), new Vector2(left + .46f, .75f));
-            var warning = Rect(_root, "GarbageWarning" + i, new Vector2(left + .13f, .752f), new Vector2(left + .33f, .80f));
-            var warningBackground = warning.gameObject.AddComponent<Image>();
-            warningBackground.color = new Color(.48f, .10f, .06f, .95f);
-            warningBackground.raycastTarget = false;
-            _garbageWarnings[i] = Text(warning, "Count", "", 26, Vector2.zero, Vector2.one);
-            _garbageWarnings[i].color = new Color(1f, .87f, .58f);
-            warning.gameObject.SetActive(false);
-            var preview = Rect(_root, "Preview" + i, new Vector2(left, .80f), new Vector2(left + .46f, .88f));
-            _previews[i] = new Image[3];
-            const float diameter = 28f;
-            var rowPitch = diameter * SixLineLogic.RowPitch.AsFloat;
-            for (int b = 0; b < 3; b++)
-            {
-                // 用明确的圆直径定位，避免预览宽度和字体字形改变三球间距。
-                var rt = Rect(preview, "Ball" + b, new Vector2(.5f, .5f), new Vector2(.5f, .5f));
-                rt.sizeDelta = new Vector2(diameter, diameter);
-                rt.anchoredPosition = new Vector2(b == 0 ? 0f : b == 1 ? -diameter * .5f : diameter * .5f,
-                    b == 0 ? rowPitch * .5f : -rowPitch * .5f);
-                var image = rt.gameObject.AddComponent<Image>();
-                image.sprite = PreviewCircle();
-                image.raycastTarget = false;
-                _previews[i][b] = image;
-            }
-
-            _controls[i] = Rect(_root, "Controls" + i, new Vector2(left, .015f), new Vector2(left + .46f, .14f));
-            var labels = new[] { "左", "右", "顺转", "逆转", "加速" };
-            for (int op = 1; op <= SlOp.FastDrop; op++)
-                InputButton(_controls[i], labels[op - 1], op, inputs[i]);
-            Text(_root, "Keys" + i, i == 0 ? "P0：A/D 移动 · Q/E 旋转 · 空格加速" : "P1：←/→ 移动 · U/O 旋转 · ↓加速", 17,
-                new Vector2(left, .145f), new Vector2(left + .46f, .18f));
+            var background = Rect(_layer, "StarBackground", Vector2.zero, Vector2.one);
+            Background(background, Color.white, _art.Background);
+            var fitter = background.gameObject.AddComponent<AspectRatioFitter>();
+            fitter.aspectRatio = _art.Background.rect.width / _art.Background.rect.height;
+            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
         }
+        _safeArea = Rect(_layer, "SixLineSafeArea", Vector2.zero, Vector2.one);
+        _safeArea.gameObject.AddComponent<SafeArea>().AvoidWeChatCapsule();
+        var center = new Vector2(.5f, .5f);
+        _root = Rect(_safeArea, "SixLineHud", center, center);
+
+        var mode = endless ? "无尽模式" : "双人预览";
+        var header = Rect(_root, "Header", new Vector2(.034f, .95f), new Vector2(.966f, .998f));
+        ActionButton(header, "退出", new Vector2(0f, 0f), new Vector2(.18f, 1f), _art.ExitIcon, _art.MoveButton, _art.MoveButtonPressed, exit);
+        Text(header, "Mode", mode, 25, new Vector2(.20f, .38f), new Vector2(.80f, 1f));
+        _status = Text(header, "Time", "", 18, new Vector2(.20f, 0f), new Vector2(.80f, .40f));
+        _status.color = Gold;
+        ActionButton(header, "重开", new Vector2(.82f, 0f), Vector2.one, _art.RestartIcon, _art.RotateButton, _art.RotateButtonPressed, restart);
+
+        var previewCard = endless
+            ? Rect(_root, "Next", new Vector2(.034f, .757f), new Vector2(.966f, .927f))
+            : Rect(_root, "Next", new Vector2(.034f, .742f), new Vector2(.31f, .862f));
+        Background(previewCard, CardColor, _art.PreviewCard);
+        var next = endless ? Rect(previewCard, "NextPiece", Vector2.zero, new Vector2(.44f, 1f)) : previewCard;
+        Text(next, "Title", "下一组", endless ? 22 : 20, new Vector2(0f, .65f), Vector2.one).color = Gold;
+        BuildPreview(next, endless ? 32f : 22f);
+
+        MainBoardSlot = endless
+            ? Rect(_root, "MainBoardSlot", new Vector2(.034f, .123f), new Vector2(.966f, .738f))
+            : Rect(_root, "MainBoardSlot", new Vector2(.034f, .115f), new Vector2(.966f, .681f));
+        if (endless)
+        {
+            _endlessStats = Text(previewCard, "Stats", "消除 0 颗\n最高 0 连锁", 22,
+                new Vector2(.44f, .12f), new Vector2(.99f, .88f));
+        }
+        else
+        {
+            Text(_root, "OpponentTitle", "对手", 20, new Vector2(.54f, .923f), new Vector2(.966f, .949f)).color = Gold;
+            OpponentBoardSlot = Rect(_root, "OpponentBoardSlot", new Vector2(.54f, .690f), new Vector2(.966f, .920f));
+            _chainTexts[1] = Text(OpponentBoardSlot, "OpponentChain", "", 18, new Vector2(0f, .15f), new Vector2(1f, .45f));
+
+            var warning = Rect(MainBoardSlot, "GarbageWarning", new Vector2(.25f, .79f), new Vector2(.75f, .87f));
+            Background(warning, new Color(.49f, .14f, .10f, .96f));
+            _warning = Text(warning, "Count", "", 24, Vector2.zero, Vector2.one);
+            _warning.color = Gold;
+            warning.gameObject.SetActive(false);
+        }
+        _chainTexts[0] = Text(MainBoardSlot, "Chain", "", 33, new Vector2(0f, .57f), new Vector2(1f, .72f));
+        _ready = Text(MainBoardSlot, "Ready", "", 76, new Vector2(.18f, .36f), new Vector2(.82f, .60f));
+        _ready.color = Gold;
+        _ready.gameObject.SetActive(false);
+        var result = Rect(MainBoardSlot, "Result", new Vector2(.15f, .35f), new Vector2(.85f, .60f));
+        Background(result, new Color(.12f, .16f, .23f, .98f));
+        _result = Text(result, "Label", "", 38, Vector2.zero, Vector2.one);
+        result.gameObject.SetActive(false);
+
+        _controls = Rect(_root, "Controls", new Vector2(.034f, .018f), new Vector2(.966f, .101f));
+        InputButton("左", 0, SlOp.MoveLeft);
+        InputButton("右", 1, SlOp.MoveRight);
+        InputButton("加速", 2, SlOp.FastDrop);
+        InputButton("逆转", 3, SlOp.RotateCCW);
+        InputButton("顺转", 4, SlOp.RotateCW);
     }
 
-    public void Refresh(SixLineLogic logic, long seed, bool showResult = true)
+    public bool UpdateLayout()
+    {
+        if (_root == null)
+            return false;
+        var size = _safeArea.rect.size;
+        if (size.x <= 0f || size.y <= 0f)
+            return false;
+        if (size != _lastSafeSize)
+        {
+            _lastSafeSize = size;
+            // 窄屏吃满安全区宽度，宽窗口里也保持竖屏，避免棋盘和按键分离。
+            const float width = 540f;
+            var scale = Mathf.Min(size.x / width, size.y / 960f);
+            _root.localScale = new Vector3(scale, scale, 1f);
+            _root.sizeDelta = new Vector2(width, Mathf.Min(size.y / scale, 1200f));
+        }
+        return true;
+    }
+
+    public void Refresh(SixLineLogic logic, bool showResult = true)
     {
         if (_root == null)
             return;
-        var sec = logic.LastTickFrame * SixLineLogic.LogicFrameMs / 1000;
-        _status.text = $"帧 {logic.LastTickFrame}  {sec / 60:00}:{sec % 60:00}  种子 {seed}";
-        for (int i = 0; i < 2; i++)
+        var second = (int)((long)logic.LastTickFrame * SixLineLogic.LogicFrameMs / 1000);
+        if (second != _lastSecond)
         {
-            var p = logic.Players[i];
-            if (p.LockedThisFrame)
-                _lastChain[i] = p.LastSettleChain;
-            _players[i].text = $"P{i}  最近连锁 {_lastChain[i]}\n攻击 {p.TotalSent}  承受 {p.TotalReceived}";
-            var pending = logic.GameOver ? 0 : p.PendingGarbage;
-            if (_warningCounts[i] != pending)
-            {
-                _warningCounts[i] = pending;
-                var warning = _garbageWarnings[i];
-                if (pending > 0)
-                    warning.text = $"垃圾预警 ×{pending}";
-                warning.transform.parent.gameObject.SetActive(pending > 0);
-            }
-            for (int c = 0; c < _previews[i].Length; c++)
-                _previews[i][c].color = SixLineView.PieceColor(p.PreviewColors[c]);
-            _controls[i].gameObject.SetActive(!logic.GameOver);
+            _lastSecond = second;
+            _status.text = $"{second / 60:00}:{second % 60:00}";
         }
-        _result.text = !logic.GameOver || !showResult ? "" : logic.WinnerIndex < 0 ? "平局" : $"P{logic.WinnerIndex} 获胜";
+        var player = logic.Players[0];
+        for (int i = 0; i < _preview.Length; i++)
+        {
+            var color = player.PreviewColors[i];
+            var sprite = _art.Piece(color);
+            _preview[i].sprite = sprite != null ? sprite : SixLineArt.PlainCircle();
+            _preview[i].color = sprite != null ? Color.white : SixLineView.PieceColor(color);
+        }
+
+        if (logic.IsEndless)
+        {
+            if (player.LockedThisFrame && _lastSettleFrame != logic.LastTickFrame)
+            {
+                _lastSettleFrame = logic.LastTickFrame;
+                _bestChain = Mathf.Max(_bestChain, player.LastSettleChain);
+                for (int r = 0; r < player.RoundCount; r++)
+                    _cleared += player.RoundCells[r];
+                _endlessStats.text = $"消除 {_cleared} 颗\n最高 {_bestChain} 连锁";
+            }
+        }
+        else
+        {
+            var pending = logic.GameOver ? 0 : player.PendingGarbage;
+            if (pending != _warningCount)
+            {
+                _warningCount = pending;
+                _warning.rectTransform.parent.gameObject.SetActive(pending > 0);
+                if (pending > 0)
+                    _warning.text = $"垃圾预警 ×{pending}";
+            }
+        }
+        if (logic.GameOver && !_ended)
+            _controls.gameObject.SetActive(false);
+        if (logic.GameOver && showResult && !_ended)
+        {
+            _ended = true;
+            _result.text = logic.IsEndless ? $"本局结束\n消除 {_cleared} 颗" : logic.WinnerIndex switch
+            {
+                0 => "你赢了",
+                1 => "对手获胜",
+                _ => "平局",
+            };
+            _result.rectTransform.parent.gameObject.SetActive(true);
+        }
     }
 
     public void ShowChain(int player, int chain, bool special)
     {
-        if (_root == null)
+        if (_root == null || _chainTexts[player] == null)
             return;
-        _chainTexts[player].text = special ? $"同色全消 · {chain} 连锁" : chain > 1 ? $"{chain} 连锁" : "六连消除";
+        _chainTexts[player].text = player == 1 ? $"{chain} 连锁" : special ? $"同色全消 · {chain} 连锁" :
+            chain > 1 ? $"{chain} 连锁" : "六连消除";
         _chainTimes[player] = .7f;
     }
 
@@ -131,52 +213,39 @@ public sealed class SixLineHud
     {
         if (_root == null)
             return;
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < _chainTexts.Length; i++)
         {
+            if (_chainTimes[i] <= 0f)
+                continue;
             _chainTimes[i] = Mathf.Max(0f, _chainTimes[i] - dt);
-            var text = _chainTexts[i];
-            text.color = new Color(1f, .9f, .45f, Mathf.Clamp01(_chainTimes[i] / .25f));
-            text.rectTransform.localScale = Vector3.one * (1f + .12f * Mathf.Clamp01((_chainTimes[i] - .55f) / .15f));
+            _chainTexts[i].color = new Color(Gold.r, Gold.g, Gold.b, Mathf.Clamp01(_chainTimes[i] / .25f));
         }
     }
 
     public void Dispose()
     {
-        for (int i = 0; i < _inputs.Length; i++)
-            _inputs[i].Reset();
         if (_root == null)
             return;
-        _root.gameObject.SetActive(false);
-        Object.Destroy(_root.gameObject);
+        _input.Reset();
+        _layer.gameObject.SetActive(false);
+        Object.Destroy(_layer.gameObject);
         _root = null;
     }
 
-    private static Sprite PreviewCircle()
+    private void BuildPreview(Transform parent, float diameter)
     {
-        if (s_previewCircle != null)
-            return s_previewCircle;
-        const int size = 64;
-        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        var rowPitch = diameter * SixLineLogic.RowPitch.AsFloat;
+        var center = new Vector2(.5f, .37f);
+        for (int i = 0; i < _preview.Length; i++)
         {
-            name = "SixLinePreviewCircle",
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp,
-        };
-        var pixels = new Color32[size * size];
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                var dx = x + .5f - size * .5f;
-                var dy = y + .5f - size * .5f;
-                var alpha = Mathf.Clamp01(size * .5f - Mathf.Sqrt(dx * dx + dy * dy));
-                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
-            }
-        texture.SetPixels32(pixels);
-        texture.Apply(false, true);
-        s_previewCircle = Sprite.Create(texture, new UnityEngine.Rect(0, 0, size, size), new Vector2(.5f, .5f),
-            100f, 0, SpriteMeshType.FullRect);
-        s_previewCircle.name = "SixLinePreviewCircle";
-        return s_previewCircle;
+            var rt = Rect(parent, "Ball" + i, center, center);
+            rt.sizeDelta = new Vector2(diameter, diameter);
+            rt.anchoredPosition = new Vector2(i == 0 ? 0f : i == 1 ? -diameter * .5f : diameter * .5f,
+                i == 0 ? rowPitch * .5f : -rowPitch * .5f);
+            var image = rt.gameObject.AddComponent<Image>();
+            image.raycastTarget = false;
+            _preview[i] = image;
+        }
     }
 
     private static RectTransform Rect(Transform parent, string name, Vector2 min, Vector2 max)
@@ -204,38 +273,93 @@ public sealed class SixLineHud
         return text;
     }
 
-    private RectTransform ButtonRect(Transform parent, string label, Vector2 min, Vector2 max)
+    private static void Background(RectTransform rt, Color color, Sprite sprite = null)
+    {
+        var image = rt.gameObject.AddComponent<Image>();
+        image.color = sprite != null ? Color.white : color;
+        image.sprite = sprite;
+        if (sprite != null && sprite.border != Vector4.zero)
+        {
+            image.type = Image.Type.Sliced;
+            image.pixelsPerUnitMultiplier = 2f;
+        }
+        image.raycastTarget = false;
+    }
+
+    private void ActionButton(Transform parent, string label, Vector2 min, Vector2 max,
+        Sprite icon, Sprite normal, Sprite pressed, Action action)
     {
         var rt = Rect(parent, label, min, max);
-        rt.gameObject.AddComponent<Image>().color = new Color(.19f, .24f, .33f, .95f);
-        Text(rt, "Label", label, 26, Vector2.zero, Vector2.one);
-        return rt;
+        var image = ButtonImage(rt, normal, ButtonColor);
+        ButtonContent(rt, label, icon, 23);
+        var button = rt.gameObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        if (pressed != null)
+        {
+            button.transition = Selectable.Transition.SpriteSwap;
+            button.spriteState = new SpriteState { pressedSprite = pressed };
+        }
+        button.onClick.AddListener(() => action());
     }
 
-    private void ActionButton(Transform parent, string label, Vector2 min, Vector2 max, Action action)
+    private void InputButton(string label, int column, int op)
     {
-        var rt = ButtonRect(parent, label, min, max);
-        rt.gameObject.AddComponent<Button>().onClick.AddListener(() => action());
-    }
-
-    private void InputButton(Transform parent, string label, int op, SlTouchInput input)
-    {
-        var rt = ButtonRect(parent, label, new Vector2((op - 1) * .2f + .005f, 0), new Vector2(op * .2f - .005f, 1));
+        var rt = Rect(_controls, label, new Vector2(column * .2f + .006f, 0f),
+            new Vector2((column + 1) * .2f - .006f, 1f));
+        var drop = op == SlOp.FastDrop;
+        var rotate = op == SlOp.RotateCCW || op == SlOp.RotateCW;
+        var normal = drop ? _art.DropButton : rotate ? _art.RotateButton : _art.MoveButton;
+        var pressed = drop ? _art.DropButtonPressed : rotate ? _art.RotateButtonPressed : _art.MoveButtonPressed;
+        var image = ButtonImage(rt, normal, drop ? new Color(.17f, .38f, .48f) : ButtonColor);
+        var normalColor = image.color;
+        ButtonContent(rt, label, _art.ControlIcon(column), 27);
         var trigger = rt.gameObject.AddComponent<EventTrigger>();
         var pointers = new HashSet<int>();
         AddTrigger(trigger, EventTriggerType.PointerDown, data =>
         {
-            pointers.Add(((PointerEventData)data).pointerId);
-            input.Press(op);
+            if (pointers.Add(((PointerEventData)data).pointerId))
+            {
+                _input.Press(op);
+                if (pressed != null)
+                    image.sprite = pressed;
+                else
+                    image.color = Color.Lerp(normalColor, Color.white, .25f);
+            }
         });
         Action<BaseEventData> release = data =>
         {
-            pointers.Remove(((PointerEventData)data).pointerId);
-            if (pointers.Count == 0)
-                input.Release(op);
+            if (pointers.Remove(((PointerEventData)data).pointerId) && pointers.Count == 0)
+            {
+                _input.Release(op);
+                image.sprite = normal;
+                image.color = normalColor;
+            }
         };
         AddTrigger(trigger, EventTriggerType.PointerUp, release);
         AddTrigger(trigger, EventTriggerType.PointerExit, release);
+    }
+
+    private static Image ButtonImage(RectTransform rt, Sprite sprite, Color fallback)
+    {
+        var image = rt.gameObject.AddComponent<Image>();
+        image.sprite = sprite;
+        image.color = sprite != null ? Color.white : fallback;
+        image.preserveAspect = sprite != null;
+        return image;
+    }
+
+    private void ButtonContent(RectTransform rt, string label, Sprite icon, float size)
+    {
+        if (icon == null)
+        {
+            Text(rt, "Label", label, size, Vector2.zero, Vector2.one);
+            return;
+        }
+        var content = Rect(rt, "Icon", new Vector2(.08f, .08f), new Vector2(.92f, .92f));
+        var image = content.gameObject.AddComponent<Image>();
+        image.sprite = icon;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
     }
 
     private static void AddTrigger(EventTrigger trigger, EventTriggerType type, Action<BaseEventData> action)

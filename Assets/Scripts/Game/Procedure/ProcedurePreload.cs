@@ -12,6 +12,7 @@ using UnityEngine;
 public static class ProcedureKey
 {
     public const string SceneName = "sceneNm";
+    public const string BattleMode = "battleMode";
 }
 
 public class ProcedurePreload : ProcedureBase
@@ -35,6 +36,7 @@ public class ProcedurePreload : ProcedureBase
         
         await UniTask.Yield();
         
+        _fsm.SetData(ProcedureKey.BattleMode, BattleMode.SixLineEndless);
         _fsm.SetData(ProcedureKey.SceneName, GameConfig.MainScene);
         //_fsm.SetData(ProcedureKey.SceneName, GameConfig.TestScene);
         

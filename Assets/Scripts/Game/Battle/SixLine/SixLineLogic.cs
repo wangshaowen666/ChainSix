@@ -42,6 +42,7 @@ public partial class SixLineLogic
 
     public readonly List<Player> Players = new List<Player>(PlayerCount);
 
+    public bool IsEndless { get; }
     public bool GameOver { get; private set; }
     public int LastTickFrame { get; private set; }
     /// <summary>未结束或平局为 -1，由 GameOver 区分</summary>
@@ -74,9 +75,11 @@ public partial class SixLineLogic
         }
     }
 
-    public SixLineLogic(long seed, cfg.DSixLineRule rules, IReadOnlyList<cfg.DSixLineFallSpeed> fallSpeeds = null)
+    public SixLineLogic(long seed, cfg.DSixLineRule rules, IReadOnlyList<cfg.DSixLineFallSpeed> fallSpeeds = null,
+        bool endless = false)
     {
         ValidateRules(rules);
+        IsEndless = endless;
         Rules = rules;
         MoveSpeed = Fix.FromInt(rules.MoveSpeedMilli) / Fix.FromInt(1000);
         FastFallSpeed = Fix.FromInt(rules.FastFallSpeedMilli) / Fix.FromInt(1000);
@@ -98,7 +101,8 @@ public partial class SixLineLogic
                 _colOf[idx] = c;
             }
 
-        for (int i = 0; i < PlayerCount; i++)
+        var playerCount = IsEndless ? 1 : PlayerCount;
+        for (int i = 0; i < playerCount; i++)
         {
             // 两个同种子流代表同一条出子序列，各自只保存预览，避免长局缓存扩容。
             var p = new Player(TotalCells, Columns, (ulong)seed) { PlayerIndex = i };
@@ -111,7 +115,7 @@ public partial class SixLineLogic
 
     /// <summary>
     /// 推进一逻辑帧。步骤顺序即确定性本身，禁止调整：
-    /// 1 应用输入 -> 2 双方落子结算 -> 3 汇总攻击并投放 -> 4 同帧胜负 -> 5 记录固定结算窗口，窗口结束后出下一组
+    /// 1 应用输入 -> 2 落子结算 -> 3 对战模式汇总攻击并投放 -> 4 同帧胜负 -> 5 记录固定结算窗口，窗口结束后出下一组
     /// </summary>
     public void Tick(int absFrame, IList<SlInput> inputs)
     {
@@ -146,7 +150,8 @@ public partial class SixLineLogic
             Players[i].FastDropHeld = false;
         }
 
-        ResolveGarbage();
+        if (!IsEndless)
+            ResolveGarbage();
         CheckGameOver();
         for (int i = 0; i < Players.Count; i++)
             if (Players[i].LockedThisFrame)

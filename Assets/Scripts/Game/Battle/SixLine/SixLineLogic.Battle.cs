@@ -80,6 +80,12 @@ public partial class SixLineLogic
                 p.Lost = p.Board.Get(ceiling, c) != EmptyColor;
         }
 
+        if (IsEndless)
+        {
+            GameOver = Players[0].Lost;
+            return;
+        }
+
         if (!Players[0].Lost && !Players[1].Lost)
             return;
         GameOver = true;

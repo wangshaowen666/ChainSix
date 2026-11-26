@@ -65,6 +65,34 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _font: {fileID: 0}
+  _sixLineArt:
+    Background: {fileID: 21300000, guid: ddae1fad04924d6e8df84df71c00aed6, type: 3}
+    BoardFrame: {fileID: 21300000, guid: 79afaaae75e54fa5a7a5732654798284, type: 3}
+    OpponentFrame: {fileID: 21300000, guid: ffa234cb07a24a90822c955e6ea699db, type: 3}
+    PreviewCard: {fileID: 21300000, guid: f65cddf261bd44a68a9916704077dd72, type: 3}
+    Slot: {fileID: 21300000, guid: 804c8d0612bb4f6991e3af0265ff7fd7, type: 3}
+    Ghost: {fileID: 21300000, guid: ad0d9381567e452e9644a0ab2c7aade0, type: 3}
+    Danger: {fileID: 21300000, guid: d5577a7cb75c4238928657a11f8b219f, type: 3}
+    Pieces:
+    - {fileID: 21300000, guid: f38c36d74748463b97ecee2ec816050f, type: 3}
+    - {fileID: 21300000, guid: 1847f9c479044af8be13385ab4c1f361, type: 3}
+    - {fileID: 21300000, guid: fd8118460cd44f569a78f7afaf266d44, type: 3}
+    - {fileID: 21300000, guid: 1abeb1214e694e65929d57307fda18a9, type: 3}
+    - {fileID: 21300000, guid: c871c9b6e78a4910aca31a719195fd1c, type: 3}
+    ControlIcons:
+    - {fileID: 21300000, guid: 8bbefa77bdfe49ef8c61387b556c9e90, type: 3}
+    - {fileID: 21300000, guid: 355b2fcba61949e68ec2cd12e384cc76, type: 3}
+    - {fileID: 21300000, guid: 3f74c124520444969d6bda0caf3e4042, type: 3}
+    - {fileID: 21300000, guid: 035891c69572439381fad57ebe6d9823, type: 3}
+    - {fileID: 21300000, guid: bdb26b2fe1bf41e8898835529986fc1c, type: 3}
+    ExitIcon: {fileID: 21300000, guid: aaef32ce73af4160ae4d57adf56d1b00, type: 3}
+    RestartIcon: {fileID: 21300000, guid: e706a3ad43b0498ebaa7a811d01c1b27, type: 3}
+    MoveButton: {fileID: 21300000, guid: f29e6a95e78a48048d32645b338ff763, type: 3}
+    MoveButtonPressed: {fileID: 21300000, guid: c043782c72b2400e879413c0ad722e84, type: 3}
+    DropButton: {fileID: 21300000, guid: 04069a6847f74f8391a862ce827f1c57, type: 3}
+    DropButtonPressed: {fileID: 21300000, guid: 506639c0c98c4a12b0366e60d2d24799, type: 3}
+    RotateButton: {fileID: 21300000, guid: 76ac4e4b83d949b19e839805473789c2, type: 3}
+    RotateButtonPressed: {fileID: 21300000, guid: a34c22888dcc4b65b1c4997d4da4f5fc, type: 3}
 --- !u!223 &9095096469919957599
 Canvas:
   m_ObjectHideFlags: 0

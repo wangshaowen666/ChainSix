@@ -7,74 +7,65 @@
  */
 
 using cfg;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>
-/// 主界面（灰盒）：prefab 只保留根节点 + 脚本，UI 全部代码构建（无美术资源依赖）。
-/// 开始按钮 -> ProcedureExitMain 事件 -> ProcedureMain 切 Battle 场景（事件解耦，面板不感知流程）
-/// </summary>
+/// <summary>六连珠模式入口，场景切换交给 ProcedureMain。</summary>
 public class MainPanel : UIPanelBase
 {
-    private Button _btnStart;
-
     public override void OnInit(DUIPanel cfg)
     {
         base.OnInit(cfg);
-        BuildUi(); // OnInit 仅在实例化后调用一次（面板池化常驻），UI 只构建一次
-        _btnStart.onClick.AddListener(OnClickStart);
+        var safeArea = CreateRect(transform, "ModeSafeArea", Vector2.zero, Vector2.one);
+        safeArea.gameObject.AddComponent<SafeArea>();
+        var content = CreateRect(safeArea, "ModeSelection", Vector2.zero, Vector2.one);
+        var fit = content.gameObject.AddComponent<AspectRatioFitter>();
+        fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        fit.aspectRatio = 9f / 16f;
+
+        CreateText(content, "Title", "六连珠", 180, new Vector2(.10f, .67f), new Vector2(.90f, .82f));
+        CreateMode(content, "Endless", "无尽模式", "单人挑战", .47f, new Color(.16f, .36f, .46f),
+            BattleMode.SixLineEndless);
+        CreateMode(content, "Versus", "双人对战", "布局预览", .31f, new Color(.22f, .27f, .38f),
+            BattleMode.SixLine);
     }
 
-    /// <summary>代码构建 UI：标题（顶部居中）+ 开始按钮（底部居中）</summary>
-    private void BuildUi()
+    private static void CreateMode(Transform parent, string name, string title, string detail, float bottom,
+        Color color, BattleMode mode)
     {
-        var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-
-        var title = CreateText(transform, "Title", "六连珠", 90, Color.white);
-        var titleRt = (RectTransform)title.transform;
-        titleRt.anchorMin = titleRt.anchorMax = new Vector2(0.5f, 1f);
-        titleRt.sizeDelta = new Vector2(800f, 140f);
-        titleRt.anchoredPosition = new Vector2(0f, -320f);
-
-        var btnGo = new GameObject("BtnStart", typeof(RectTransform), typeof(Image), typeof(Button));
-        var btnRt = (RectTransform)btnGo.transform;
-        btnRt.SetParent(transform, false);
-        btnRt.anchorMin = btnRt.anchorMax = new Vector2(0.5f, 0f);
-        btnRt.sizeDelta = new Vector2(640f, 180f);
-        btnRt.anchoredPosition = new Vector2(0f, 420f);
-        btnGo.GetComponent<Image>().color = new Color(0.2f, 0.55f, 0.95f, 1f);
-
-        var btnText = CreateText(btnRt, "Text", "进入对战", 64, Color.white);
-        Stretch((RectTransform)btnText.transform);
-
-        _btnStart = btnGo.GetComponent<Button>();
+        var rt = CreateRect(parent, name, new Vector2(.10f, bottom), new Vector2(.90f, bottom + .125f));
+        rt.gameObject.AddComponent<Image>().color = color;
+        CreateText(rt, "Title", title, 110, new Vector2(.03f, .39f), new Vector2(.97f, .94f));
+        CreateText(rt, "Detail", detail, 62, new Vector2(.03f, .08f), new Vector2(.97f, .43f)).color =
+            new Color(.78f, .84f, .91f);
+        rt.gameObject.AddComponent<Button>().onClick.AddListener(() => GameMgr.Event.Send(GameEvent.ProcedureExitMain, mode));
     }
 
-    private Text CreateText(Transform parent, string name, string content, float fontSize, Color color)
+    private static TMP_Text CreateText(Transform parent, string name, string content, float maxSize, Vector2 min,
+        Vector2 max)
     {
-        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
-        go.transform.SetParent(parent, false);
-        var text = go.GetComponent<Text>();
+        var rt = CreateRect(parent, name, min, max);
+        var text = rt.gameObject.AddComponent<TextMeshProUGUI>();
+        text.font = TMP_Settings.defaultFontAsset;
         text.text = content;
-        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        text.fontSize = (int)fontSize;
-        text.color = color;
-        text.alignment = TextAnchor.MiddleCenter;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 12f;
+        text.fontSizeMax = maxSize;
+        text.alignment = TextAlignmentOptions.Center;
+        text.color = Color.white;
         text.raycastTarget = false;
         return text;
     }
 
-    private static void Stretch(RectTransform rt)
+    private static RectTransform CreateRect(Transform parent, string name, Vector2 min, Vector2 max)
     {
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.offsetMin = Vector2.zero;
-        rt.offsetMax = Vector2.zero;
-    }
-
-    private void OnClickStart()
-    {
-        GameMgr.Event.Send(GameEvent.ProcedureExitMain);
-        GameMgr.UI.PanelOff(this);
+        var go = new GameObject(name, typeof(RectTransform)) { layer = parent.gameObject.layer };
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        rt.anchorMin = min;
+        rt.anchorMax = max;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        return rt;
     }
 }

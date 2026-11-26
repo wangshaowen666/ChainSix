@@ -7,7 +7,7 @@
  */
 
 using UnityEngine;
-#if UNITY_WEBGL && WEIXINMINIGAME
+#if UNITY_WEBGL && WEIXINMINIGAME && !UNITY_EDITOR
 using WeChatWASM;
 #endif
 
@@ -23,6 +23,18 @@ public class SafeArea : MonoBehaviour
 {
     private RectTransform _rt;
     private Rect _lastSafeArea;
+
+#if UNITY_WEBGL && WEIXINMINIGAME && !UNITY_EDITOR
+    private bool _avoidCapsule;
+#endif
+
+    public void AvoidWeChatCapsule()
+    {
+#if UNITY_WEBGL && WEIXINMINIGAME && !UNITY_EDITOR
+        _avoidCapsule = true;
+        Apply();
+#endif
+    }
 
     private void Awake()
     {
@@ -64,20 +76,27 @@ public class SafeArea : MonoBehaviour
     }
 
     /// <summary>取安全区（Unity 像素，左下原点）</summary>
-    private static Rect GetSafeArea()
+    private Rect GetSafeArea()
     {
-#if UNITY_WEBGL && WEIXINMINIGAME
+#if UNITY_WEBGL && WEIXINMINIGAME && !UNITY_EDITOR
         // 微信小游戏：Screen.safeArea 恒为全屏，从微信桥读取安全区（wx 逻辑像素，左上原点）
         // 换算比例 = Unity 画布像素 / 微信逻辑像素
         var sys = WX.GetSystemInfoSync();
         if (sys?.safeArea != null && sys.screenWidth > 0 && Screen.width > 0)
         {
             float scale = Screen.width / (float)sys.screenWidth;
+            double top = sys.safeArea.top;
+            if (_avoidCapsule)
+            {
+                var menu = WX.GetMenuButtonBoundingClientRect();
+                if (menu != null)
+                    top = System.Math.Max(top, menu.bottom + 8);
+            }
             return new Rect(
                 (float)(sys.safeArea.left * scale),
                 (float)((sys.screenHeight - sys.safeArea.bottom) * scale),
                 (float)((sys.safeArea.right - sys.safeArea.left) * scale),
-                (float)((sys.safeArea.bottom - sys.safeArea.top) * scale));
+                (float)((sys.safeArea.bottom - top) * scale));
         }
 
         return new Rect(0, 0, Screen.width, Screen.height);

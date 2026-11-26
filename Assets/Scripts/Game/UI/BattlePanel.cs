@@ -22,6 +22,10 @@ public class BattlePanel : UIPanelBase
 {
     [SerializeField] private TMP_FontAsset _font; // MiSans-Bold SDF（prefab 上拖引用，对齐 LevelUpPanel）
 
+    [SerializeField] private SixLineArt _sixLineArt = new SixLineArt();
+
+    public SixLineArt SixLineArt => _sixLineArt;
+
     private SixLineHud _sixLineHud;
 
     // ---- VS HUD 元素（EnsureHud 一次构建，面板池化常驻；TD 模式不构建）----
@@ -63,7 +67,7 @@ public class BattlePanel : UIPanelBase
         base.OnRecycle();
     }
 
-    public SixLineHud CreateSixLineHud(SlTouchInput[] inputs, System.Action restart, System.Action exit)
+    public SixLineHud CreateSixLineHud(bool endless, SlTouchInput input, System.Action restart, System.Action exit)
     {
         _sixLineHud?.Dispose();
         if (_hudRoot != null)
@@ -72,7 +76,7 @@ public class BattlePanel : UIPanelBase
         if (joystick != null)
             joystick.gameObject.SetActive(false);
         GameMgr.Battle.ClearJoystick();
-        _sixLineHud = new SixLineHud(transform, _font, inputs, restart, exit);
+        _sixLineHud = new SixLineHud(transform, _font, _sixLineArt, endless, input, restart, exit);
         return _sixLineHud;
     }
 

@@ -44,7 +44,7 @@ public class BattleMgr : ManagerBase
                 break;
 
             case BattleMode.SixLine:
-                // 六连珠阶段 1 本地灰盒：无房间/联机依赖直接进入（LocalDriver 驱动，1-7 接入）；阶段 3 好友对战改 FrameSyncMgr 驱动
+            case BattleMode.SixLineEndless:
                 break;
 
             default:
@@ -62,7 +62,8 @@ public class BattleMgr : ManagerBase
             //     _battleView = new VampireView();
             //     break;
             case BattleMode.SixLine:
-                _battleView = new SixLineView();
+            case BattleMode.SixLineEndless:
+                _battleView = new SixLineView(mode);
                 break;
         }
         _battleView?.Init();

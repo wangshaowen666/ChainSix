@@ -85,19 +85,7 @@ public partial class ToolBox : OdinEditorWindow
         }
 
         if (resGroupRuleConfig == null)
-        {
-            string[] guids = AssetDatabase.FindAssets("t:ResGroupRuleConfig");
-            if (guids.Length > 0)
-            {
-                string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                resGroupRuleConfig = AssetDatabase.LoadAssetAtPath<ResGroupRuleConfig>(path);
-            }
-            else
-            {
-                // 不存在时按默认规则创建
-                resGroupRuleConfig = ResGroupRuleConfig.LoadOrCreate();
-            }
-        }
+            resGroupRuleConfig = ResGroupRuleConfig.LoadOrCreate();
     }
     
     //[OnInspectorGUI] private void Space1() { GUILayout.Space(20); }

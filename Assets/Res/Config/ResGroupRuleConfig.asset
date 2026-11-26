@@ -17,31 +17,39 @@ MonoBehaviour:
     subfolderAsGroup: 0
     group: Remote_GameDll
     groupNamePrefix: 
-    extensions: 
+    extensions: .bytes
+    addressMode: 0
     labels: 
   - dir: Assets/Res/LubanData/Bin
     subfolderAsGroup: 0
     group: Remote_DataTable
     groupNamePrefix: 
-    extensions: 
+    extensions: .bytes
+    addressMode: 0
     labels: datatable
   - dir: Assets/Res/Scenes
     subfolderAsGroup: 0
     group: Remote_Scene
     groupNamePrefix: 
-    extensions: 
+    extensions: .scene
+    addressMode: 0
     labels: 
   - dir: Assets/Res/UI
     subfolderAsGroup: 1
     group: 
     groupNamePrefix: Remote_
-    extensions: 
+    extensions: .prefab
+    addressMode: 0
     labels: 
   exceptions: []
+  groupRules:
+  - name: Remote_Scene
+    matchPrefix: 0
+    bundleMode: 1
+    preventUpdates: 0
   ignorePaths:
   - Assets/Res/LubanData/Json
   - Assets/Res/Config
   - Assets/Res/Scenes/Launch.scene
   unmanagedGroups:
   - Built In Data
-  - Remote_ContentUpdate

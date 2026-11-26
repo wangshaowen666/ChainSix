@@ -227,6 +227,32 @@ class Program
             logic.Tick(1, null);
             Assert(logic.GameOver && logic.WinnerIndex == -1, "simultaneous ceiling loss must draw");
         });
+        Test("endless has one board, clears shapes without attacks and ends at the ceiling", () =>
+        {
+            var logic = new SixLineLogic(17, Rules(), endless: true);
+            Assert(logic.Players.Count == 1, "endless created an opponent");
+            var player = logic.Players[0];
+            for (int col = 0; col < 6; col++)
+                player.Board.Set(0, col, 1);
+
+            var fast = new[] { new SlInput { PlayerIndex = 0, OpType = SlOp.FastDrop } };
+            var frame = 1;
+            for (; frame < 50; frame++)
+            {
+                logic.Tick(frame, fast);
+                if (player.LockedThisFrame)
+                    break;
+            }
+            Assert(player.LockedThisFrame && player.RoundPatterns[0] >= 1 && player.RoundCells[0] >= 6,
+                "endless did not resolve the six-ball clear");
+            Assert(!logic.GameOver && player.TotalSent == 0 && player.PendingGarbage == 0,
+                "endless resolved versus garbage or ended after an ordinary lock");
+            logic.Tick(++frame, new[] { new SlInput { PlayerIndex = 1, OpType = SlOp.MoveLeft } });
+            Assert(logic.LastReject == SixLineLogic.RejectReason.BadPlayerIndex, "endless accepted opponent input");
+            player.Board.Set(logic.Rows - 1, 0, 1);
+            logic.Tick(++frame, null);
+            Assert(logic.GameOver && player.Lost && logic.WinnerIndex == -1, "endless ceiling result was incorrect");
+        });
         Test("out of board lock cannot discard balls silently",()=>{
             var l=New();var p=l.Players[0];p.Tri.Y=Fix.FromInt(l.Rows);Call(l,"Collapse",p);Call(l,"CheckGameOver");
             Assert(p.Overflow&&l.GameOver&&l.WinnerIndex==1,"overflow not lost");

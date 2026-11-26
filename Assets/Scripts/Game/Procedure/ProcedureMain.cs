@@ -16,7 +16,7 @@ public class ProcedureMain : ProcedureBase
     {
         base.OnEnter();
         
-        GameMgr.Event.Register(GameEvent.ProcedureExitMain, RunProcedure);
+        GameMgr.Event.Register<BattleMode>(GameEvent.ProcedureExitMain, RunProcedure);
         GameCamera.SetMainCamera(GameCamera.MapCameraName);
         GameMgr.UI.PanelOn(DPnlId.MainPanel);
     }
@@ -24,11 +24,13 @@ public class ProcedureMain : ProcedureBase
     public override void OnExit()
     {
         base.OnExit();
-        GameMgr.Event.UnRegister(GameEvent.ProcedureExitMain, RunProcedure);
+        GameMgr.Event.UnRegister<BattleMode>(GameEvent.ProcedureExitMain, RunProcedure);
+        GameMgr.UI.PanelOff(DPnlId.MainPanel);
     }
 
-    private void RunProcedure()
+    private void RunProcedure(BattleMode mode)
     {
+        _fsm.SetData(ProcedureKey.BattleMode, mode);
         _fsm.SetData(ProcedureKey.SceneName, GameConfig.BattleScene);
         ChangeTo<ProcedureChangeScene>();
     }

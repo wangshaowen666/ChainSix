@@ -6,38 +6,28 @@
  *--------------------------------------------------------------
  */
 
-using System;
 using System.Collections.Generic;
 using UnityEngine;
-using Object = UnityEngine.Object;
+using UnityEngine.UI;
 
-/// <summary>
-/// 六连珠表现层 · 灰盒图元构建（partial），材质由 ViewMats 共用。
-/// </summary>
 public partial class SixLineView
 {
-    // 5 色灰盒调色板（颜色 id 1~5：红/黄/蓝/绿/紫）
     private static readonly Color[] s_palette =
     {
-        new(0.90f, 0.25f, 0.25f, 1f),
-        new(0.95f, 0.80f, 0.25f, 1f),
-        new(0.25f, 0.55f, 0.95f, 1f),
-        new(0.30f, 0.80f, 0.35f, 1f),
-        new(0.70f, 0.40f, 0.90f, 1f),
+        new(.99f, .38f, .44f),
+        new(1f, .84f, .41f),
+        new(.47f, .76f, 1f),
+        new(.41f, .89f, .63f),
+        new(.76f, .55f, .98f),
     };
 
-    public static Color PieceColor(int color) => s_palette[color - 1];
+    public static Color PieceColor(int color) => color > 0 && color <= s_palette.Length ? s_palette[color - 1] : Color.white;
 
-    private static Mesh _circleMesh; // 圆盘网格（半径 0.5，全局共享）
-    private static Mesh _landingRingMesh;
-    private static readonly Color DangerIdle = new Color(.9f, .2f, .2f, .15f);
-    private static readonly Color DangerAlert = new Color(1f, .36f, .12f, .32f);
-
-    private BoardView BuildBoard(string name, Vector2 origin, float cell, int playerIndex)
+    private BoardView BuildBoard(RectTransform slot, string name, float cell, int playerIndex)
     {
         var bv = new BoardView
         {
-            Root = new GameObject(name).transform,
+            Root = BoardRect(slot, name),
             Cell = cell,
             PlayerIndex = playerIndex,
             Events = new SlVisualEvent[_logic.Players[playerIndex].VisualEvents.Length],
@@ -48,130 +38,95 @@ public partial class SixLineView
             TriAnims = new CircleAnim[3],
             Free = new List<CircleAnim>(_logic.TotalCells + 3),
         };
-        bv.Root.SetParent(_root, false);
-        bv.Root.position = origin;
-
+        bv.Root.SetAsFirstSibling();
         var w = _logic.Columns * cell;
         var h = BoardHeightCells * cell;
+        var center = new Vector3(w * .5f, h * .5f);
+        var boardArt = BoardRect(bv.Root, "BoardArt");
+        // 棋子插值每帧更新，静态槽位留在独立画布，避免棋盘底层随之重建。
+        boardArt.gameObject.AddComponent<Canvas>();
+        var frame = MakeImage(boardArt, "Frame", w + cell * .32f, h + cell * .32f,
+            playerIndex == 0 ? _art.BoardFrame : _art.OpponentFrame);
+        frame.transform.localPosition = center;
+        if (frame.sprite != null && frame.sprite.border.x > 0f)
+        {
+            frame.type = Image.Type.Sliced;
+            frame.pixelsPerUnitMultiplier = frame.sprite.border.x / (cell * .42f);
+        }
+        else if (frame.sprite == null)
+            frame.color = new Color(.08f, .12f, .22f);
 
-        // z 越大越靠后：底板 -> 危险区罩 -> 棋子
-        MakeQuad(bv.Root, "Bg", w, h, new Color(0.13f, 0.14f, 0.17f, 1f))
-            .localPosition = new Vector3(w * 0.5f, h * 0.5f, 0.5f);
+        if (_art.Slot != null)
+            for (int r = 0; r < _logic.Rows; r++)
+                for (int c = 0; c < _logic.RowCells(r); c++)
+                {
+                    var socket = MakeImage(boardArt, $"Slot_{r}_{c}", cell * .95f, cell * .95f, _art.Slot);
+                    socket.transform.localPosition = CellLocal(r, c, cell);
+                }
 
         var dh = h - GridY(_logic.Rows - _logic.DangerRows) * cell;
-        var danger = MakeQuad(bv.Root, "Danger", w, dh, DangerIdle);
-        danger.localPosition = new Vector3(w * 0.5f, h - dh * 0.5f, 0.3f);
-        bv.Danger = danger.GetComponent<MeshRenderer>();
-        MakeQuad(bv.Root, "Ceiling", w, cell * .04f, new Color(.99f, .66f, .40f, .85f))
-            .localPosition = new Vector3(w * .5f, h, .27f);
+        bv.Danger = MakeImage(boardArt, "Danger", w, dh, _art.Danger);
+        bv.Danger.transform.localPosition = new Vector3(w * .5f, h - dh * .5f);
+        bv.Danger.color = DangerColor(false);
 
-        bv.LandingOutline = new GameObject("LandingOutline");
-        bv.LandingOutline.transform.SetParent(bv.Root, false);
-        bv.LandingRings = new MeshRenderer[3];
+        var landing = BoardRect(bv.Root, "LandingOutline");
+        bv.LandingOutline = landing.gameObject;
+        bv.LandingRings = new Image[3];
         for (int i = 0; i < bv.LandingRings.Length; i++)
-        {
-            var ring = MakeCircle(bv.LandingOutline.transform, $"Ring_{i}", cell * .96f, Color.white);
-            ring.GetComponent<MeshFilter>().sharedMesh = LandingRingMesh();
-            bv.LandingRings[i] = ring.GetComponent<MeshRenderer>();
-        }
+            bv.LandingRings[i] = MakeImage(landing, $"Ring_{i}", cell * .96f, cell * .96f,
+                _art.Ghost != null ? _art.Ghost : SixLineArt.PlainCircle());
         bv.LandingOutline.SetActive(false);
 
-        // 视觉圈池：TotalCells 格 + 3 颗下落组，先全部隐藏入池
         for (int i = 0; i < _logic.TotalCells + 3; i++)
         {
-            var a = new CircleAnim
-            {
-                Tr = MakeCircle(bv.Root, $"C_{i}", cell * 0.96f, Color.white),
-                Color = 0,
-            };
-            a.Mr = a.Tr.GetComponent<MeshRenderer>();
-            a.Mesh = a.Tr.GetComponent<MeshFilter>();
-            a.Tr.gameObject.SetActive(false);
-            bv.Free.Add(a);
+            var circle = CreateCircle(bv, $"C_{i}");
+            circle.Tr.gameObject.SetActive(false);
+            bv.Free.Add(circle);
         }
         return bv;
     }
 
-    private static Transform MakeQuad(Transform parent, string name, float w, float h, Color color)
+    private Color DangerColor(bool alert)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        go.name = name;
-        var collider = go.GetComponent<Collider>();
-        if (Application.isPlaying)
-            Object.Destroy(collider);
-        else
-            Object.DestroyImmediate(collider);
+        if (_art.Danger == null)
+            return new Color(.83f, .19f, .36f, alert ? .60f : .25f);
+        return new Color(1f, 1f, 1f, alert ? 1f : .58f);
+    }
 
-        var mr = go.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = ViewMats.GetMat(color);
+    private static CircleAnim CreateCircle(BoardView board, string name)
+    {
+        var size = board.Cell * .96f;
+        var image = MakeImage(board.Root, name, size, size, null);
+        return new CircleAnim { Tr = image.rectTransform, Image = image };
+    }
 
-        var tr = go.transform;
+    private void SetPieceArt(CircleAnim circle)
+    {
+        var sprite = _art.Piece(circle.Color);
+        circle.Image.sprite = sprite != null ? sprite : SixLineArt.PlainCircle();
+        circle.Image.color = sprite != null ? Color.white : PieceColor(circle.Color);
+    }
+
+    private static RectTransform BoardRect(Transform parent, string name)
+    {
+        var tr = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
+        tr.gameObject.layer = parent.gameObject.layer;
         tr.SetParent(parent, false);
-        tr.localScale = new Vector3(w, h, 1f);
+        tr.anchorMin = tr.anchorMax = Vector2.zero;
+        tr.pivot = Vector2.zero;
+        tr.sizeDelta = Vector2.zero;
+        tr.anchoredPosition = Vector2.zero;
         return tr;
     }
 
-    private static Transform MakeCircle(Transform parent, string name, float diameter, Color color)
+    private static Image MakeImage(Transform parent, string name, float width, float height, Sprite sprite)
     {
-        var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
-        go.GetComponent<MeshFilter>().sharedMesh = CircleMesh();
-        var mr = go.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = ViewMats.GetMat(color);
-
-        var tr = go.transform;
-        tr.SetParent(parent, false);
-        tr.localScale = new Vector3(diameter, diameter, 1f);
-        return tr;
-    }
-
-    private static Mesh CircleMesh()
-    {
-        if (_circleMesh != null)
-            return _circleMesh;
-
-        const int seg = 24;
-        var verts = new Vector3[seg + 1];
-        var tris = new int[seg * 3];
-        verts[0] = Vector3.zero;
-        for (int i = 0; i < seg; i++)
-        {
-            var a = (float)(i * Math.PI * 2.0 / seg);
-            verts[i + 1] = new Vector3(Mathf.Cos(a) * 0.5f, Mathf.Sin(a) * 0.5f, 0f);
-            tris[i * 3] = 0;
-            tris[i * 3 + 1] = 1 + i;
-            tris[i * 3 + 2] = 1 + (i + 1) % seg;
-        }
-        _circleMesh = new Mesh { vertices = verts, triangles = tris };
-        _circleMesh.RecalculateNormals();
-        return _circleMesh;
-    }
-
-    private static Mesh LandingRingMesh()
-    {
-        if (_landingRingMesh != null)
-            return _landingRingMesh;
-
-        const int segments = 24;
-        var vertices = new Vector3[segments * 2];
-        var triangles = new int[segments * 6];
-        for (int i = 0; i < segments; i++)
-        {
-            var angle = i * (Mathf.PI * 2f / segments);
-            var direction = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
-            var outer = i * 2;
-            var next = (outer + 2) % vertices.Length;
-            vertices[outer] = direction * .5f;
-            vertices[outer + 1] = direction * .42f;
-            var index = i * 6;
-            triangles[index] = outer;
-            triangles[index + 1] = next;
-            triangles[index + 2] = outer + 1;
-            triangles[index + 3] = next;
-            triangles[index + 4] = next + 1;
-            triangles[index + 5] = outer + 1;
-        }
-        _landingRingMesh = new Mesh { vertices = vertices, triangles = triangles };
-        _landingRingMesh.RecalculateNormals();
-        return _landingRingMesh;
+        var tr = BoardRect(parent, name);
+        tr.pivot = new Vector2(.5f, .5f);
+        tr.sizeDelta = new Vector2(width, height);
+        var image = tr.gameObject.AddComponent<Image>();
+        image.sprite = sprite;
+        image.raycastTarget = false;
+        return image;
     }
 }

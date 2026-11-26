@@ -12,7 +12,7 @@ public partial class SixLineView
                 {
                     var i = _logic.RowStart(r) + c;
                     if (p.Board.PieceIds[i] != 0)
-                        GetCircle(bv, p.Board.PieceIds[i], p.Board.Cells[i], CellLocal(r, c, bv.Cell, .1f));
+                        GetCircle(bv, p.Board.PieceIds[i], p.Board.Cells[i], CellLocal(r, c, bv.Cell));
                 }
             bv.Initialized = true;
         }
@@ -71,10 +71,10 @@ public partial class SixLineView
             {
                 SixLineLogic.GetLandingCell(player.Tri.Rotation, row, slot, i, out var cellRow, out var cellCol, out var colorSlot);
                 var ring = board.LandingRings[i];
-                ring.transform.localPosition = CellLocal(cellRow, cellCol, board.Cell, .18f);
+                ring.transform.localPosition = CellLocal(cellRow, cellCol, board.Cell);
                 var color = PieceColor(player.Tri.Colors[colorSlot]);
                 color.a = .56f;
-                ring.sharedMaterial = ViewMats.GetMat(color);
+                ring.color = color;
             }
         }
 
@@ -84,7 +84,7 @@ public partial class SixLineView
         var danger = false;
         for (int i = dangerStart; i < _logic.TotalCells && !danger; i++)
             danger = player.Board.Cells[i] != SixLineLogic.EmptyColor;
-        board.Danger.sharedMaterial = ViewMats.GetMat(danger ? DangerAlert : DangerIdle);
+        board.Danger.color = DangerColor(danger);
     }
 
     private CircleAnim GetCircle(BoardView bv, int id, int color, Vector3 position)
@@ -98,16 +98,13 @@ public partial class SixLineView
             bv.Free.RemoveAt(last);
         }
         else
-        {
-            var tr = MakeCircle(bv.Root, "Circle", bv.Cell * .96f, Color.white);
-            circle = new CircleAnim { Tr = tr, Mr = tr.GetComponent<MeshRenderer>(), Mesh = tr.GetComponent<MeshFilter>() };
-        }
+            circle = CreateCircle(bv, "Circle");
         circle.Id = id;
         circle.Color = color;
         circle.Pos = position;
         circle.Tr.localPosition = position;
-        circle.Tr.localScale = Vector3.one * (bv.Cell * .96f);
-        circle.Mr.sharedMaterial = ViewMats.GetMat(s_palette[color - 1]);
+        circle.Tr.localScale = Vector3.one;
+        SetPieceArt(circle);
         circle.Tr.gameObject.SetActive(true);
         bv.Live.Add(id, circle);
         return circle;
@@ -117,10 +114,6 @@ public partial class SixLineView
     {
         bv.Live.Remove(circle.Id);
         circle.Tr.gameObject.SetActive(false);
-        if (circle.Mesh.sharedMesh != CircleMesh())
-            circle.Mesh.sharedMesh = CircleMesh();
-        if (circle.Mr.HasPropertyBlock())
-            circle.Mr.SetPropertyBlock(null);
         circle.Id = 0;
         bv.Free.Add(circle);
     }
@@ -137,11 +130,11 @@ public partial class SixLineView
                 var id = bv.FinalIds[index];
                 if (id == 0)
                     continue;
-                var a = GetCircle(bv, id, bv.FinalColors[index], CellLocal(r, c, bv.Cell, .1f));
-                a.Pos = CellLocal(r, c, bv.Cell, .1f);
+                var a = GetCircle(bv, id, bv.FinalColors[index], CellLocal(r, c, bv.Cell));
+                a.Pos = CellLocal(r, c, bv.Cell);
                 a.Tr.localPosition = a.Pos;
-                a.Tr.localScale = Vector3.one * (bv.Cell * .96f);
-                a.Mr.sharedMaterial = ViewMats.GetMat(s_palette[a.Color - 1]);
+                a.Tr.localScale = Vector3.one;
+                SetPieceArt(a);
                 a.Stamp = bv.ReconcileStamp;
             }
         bv.Recycle.Clear();
@@ -152,9 +145,9 @@ public partial class SixLineView
             RecycleCircle(bv, bv.Recycle[i]);
     }
 
-    private static Vector3 CellLocal(int row, int col, float cell, float z)
+    private static Vector3 CellLocal(int row, int col, float cell)
     {
         return new Vector3((col + .5f + (SixLineLogic.RowIsWide(row) ? 0f : .5f)) * cell,
-            GridY(row + .5f) * cell, z);
+            GridY(row + .5f) * cell);
     }
 }

@@ -141,6 +141,11 @@ public class UIMgr : ManagerBase
         if (panel == null)
             throw new System.Exception("预制体上缺少UIPanelBase脚本");
 
+        // 面板自带 GraphicRaycaster，嵌套 Canvas 也需要相机才能正确换算触控坐标。
+        var canvas = prefab.GetComponent<Canvas>();
+        if (canvas != null && canvas.renderMode == RenderMode.ScreenSpaceCamera)
+            canvas.worldCamera = canvas.rootCanvas.worldCamera;
+
         panel.OnInit(cfg);
         group.AddPanel(panel, userData);
     }

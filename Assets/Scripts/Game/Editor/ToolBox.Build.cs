@@ -7,15 +7,16 @@
  */
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using HybridCLR.Editor.Commands;
 using HybridCLR.Editor.Settings;
 using Sirenix.OdinInspector;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
 using UnityEditor.AddressableAssets.Build;
 using UnityEditor.AddressableAssets.Settings;
+using UnityEditor.Build.Player;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
@@ -27,55 +28,78 @@ public partial class ToolBox
     [GUIColor(0, 1, 0)]
     public void UpdateBuild()
     {
-        EditorApplication.ExecuteMenuItem("HybridCLR/CompileDll/ActiveBuildTarget");
-        AddLogInfo("已调用HybridCLR ActiveBuildTarget编译");
-        
-        CopyDll();
-
-        if (!SyncResGroups())
-        {
-            AddLogInfo("错误：同步资源分组失败，已中止热更构建");
-            return;
-        }
-
-        BuildContentUpdate();
-        
-        ClearInvalidBundle();
-        
-        CopyBundle();
+        BuildAndPublishBundles(true);
     }
 
     [HorizontalGroup("打包工具/水平布局", width:90)]
     [Button("构建新Bundle", ButtonSizes.Large)]
     public void NewBuild()
     {
-        // 二次确认：本操作是全量重建（非热更增量），误点会覆盖远端 bundle，务必确认
         if (!EditorUtility.DisplayDialog(
-            "确认执行「构建新Bundle」",
-            "此操作将执行 HybridCLR Generate/All 并全量重建 Addressable bundle，随后同步 dll、清无效 bundle 并拷贝到服务器，耗时较长。\n\n" +
-            "若只是想发代码改动，请返回点左侧「构建热更Bundle」。\n\n确认执行？",
+            "确认构建新 Bundle",
+            $"全量构建会重新生成 HybridCLR 和 Addressables 产物，并发布版本 {PlayerSettings.bundleVersion} 的 Catalog。已上线版本请使用热更构建。",
             "确定", "取消"))
         {
-            AddLogInfo("已取消：构建新Bundle");
             return;
         }
+        BuildAndPublishBundles(false);
+    }
 
-        EditorApplication.ExecuteMenuItem("HybridCLR/Generate/All");
-        AddLogInfo("已调用HybridCLR Generate/All编译");
-        
-        CopyDll();
-
-        if (!SyncResGroups())
+    private void BuildAndPublishBundles(bool contentUpdate)
+    {
+        try
         {
-            AddLogInfo("错误：同步资源分组失败，已中止新包构建");
-            return;
-        }
+            if (EditorApplication.isCompiling)
+                throw new InvalidOperationException("代码正在编译，请等待编辑器编译完成");
+            var settings = AddressableAssetSettingsDefaultObject.Settings;
+            if (settings == null)
+                throw new InvalidOperationException("未找到 Addressables 设置");
+            if (editorPathConfig == null || string.IsNullOrWhiteSpace(editorPathConfig.remotePath) || string.IsNullOrWhiteSpace(editorPathConfig.dllTargetPath))
+                throw new InvalidOperationException("请配置 DLL 目标目录和服务器目录");
 
-        BuildNewContent();
-        
-        ClearInvalidBundle();
-        
-        CopyBundle();
+            string statePath = null;
+            AddressablesContentState baseline = null;
+            if (contentUpdate)
+            {
+                (statePath, baseline) = ResBundleRelease.LoadBaseline(settings);
+                ResBundleRelease.ValidateLayout(settings, statePath);
+            }
+
+            if (!SyncResGroups(false, contentUpdate))
+                return;
+
+            PrepareDll(contentUpdate);
+            if (!SyncResGroups(true, contentUpdate))
+                return;
+
+            AddressablesPlayerBuildResult result;
+            if (contentUpdate)
+            {
+                ResBundleRelease.ValidateLayout(settings, statePath);
+                result = BuildContentUpdate(settings, statePath);
+            }
+            else
+            {
+                AddressableAssetSettings.BuildPlayerContent(out result);
+            }
+            if (result == null || !string.IsNullOrEmpty(result.Error))
+                throw new InvalidOperationException(result?.Error ?? "Addressables 未返回构建结果");
+
+            if (!contentUpdate)
+            {
+                statePath = ContentUpdateScript.GetContentStateDataPath(false, settings);
+                baseline = ResBundleRelease.ReadState(statePath, settings);
+            }
+            ResBundleRelease.Publish(settings, result, baseline.playerVersion, editorPathConfig.remotePath);
+            if (!contentUpdate)
+                ResBundleRelease.ArchiveBaseline(settings, statePath);
+            AddLogInfo($"{(contentUpdate ? "热更" : "全量")} Bundle 发布完成: {baseline.playerVersion}");
+        }
+        catch (Exception ex)
+        {
+            AddLogInfo($"Bundle 构建或发布流程中止: {ex.Message}");
+            Log.Error(ex);
+        }
     }
 
     [HorizontalGroup("打包工具/水平布局", width:80)]
@@ -168,7 +192,7 @@ public partial class ToolBox
         catch (Exception ex)
         {
             AddLogInfo($"构建安装包时发生异常：{ex.Message}");
-            Debug.LogError($"构建安装包失败：{ex}");
+            Log.Error($"构建安装包失败：{ex}");
         }
     }
 
@@ -179,166 +203,111 @@ public partial class ToolBox
         EditorApplication.ExecuteMenuItem("微信小游戏/转换小游戏");
     }
 
-    [HorizontalGroup("打包工具/同步布局", width: 100)]
+    [HorizontalGroup("打包工具/同步布局")]
+    [Button("预览分组差异", ButtonSizes.Large)]
+    public void PreviewResGroupButton()
+    {
+        SyncResGroups(false);
+    }
+
+    [HorizontalGroup("打包工具/同步布局")]
     [Button("同步资源分组", ButtonSizes.Large)]
     public void SyncResGroupButton()
     {
         SyncResGroups();
     }
 
-    /// <summary>
-    /// 依据规则表同步 Addressables 分组（建组/入组/地址/Label/校验），失败返回 false
-    /// </summary>
-    private bool SyncResGroups()
+    [HorizontalGroup("打包工具/同步布局")]
+    [Button("分析重复依赖", ButtonSizes.Large)]
+    public void AnalyzeResGroupButton()
     {
-        return ResGroupSyncer.SyncAndReport(AddLogInfo);
+        ResGroupSyncer.AnalyzeAndReport(AddLogInfo);
     }
-    
-    /// <summary>
-    /// 构建新包
-    /// </summary>
-    private void BuildNewContent()
+
+    private bool SyncResGroups(bool apply = true, bool contentUpdate = false)
     {
-        var settings = AddressableAssetSettingsDefaultObject.Settings;
-        if (settings == null)
+        return ResGroupSyncer.SyncAndReport(AddLogInfo, apply, contentUpdate);
+    }
+
+    private static AddressablesPlayerBuildResult BuildContentUpdate(AddressableAssetSettings settings, string statePath)
+    {
+        var modified = ContentUpdateScript.GatherModifiedEntries(settings, statePath);
+        if (modified == null)
+            throw new InvalidOperationException("无法读取热更基线中的资源变更");
+        if (modified.Count == 0)
+            return ContentUpdateScript.BuildContentUpdate(settings, statePath);
+
+        var originalGroups = modified.GroupBy(entry => entry.parentGroup)
+            .ToDictionary(group => group.Key, group => group.ToList());
+        var originalBundleIds = modified.ToDictionary(entry => entry, entry => entry.BundleFileId);
+        var existingGroups = settings.groups.ToHashSet();
+        try
         {
-            AddLogInfo("Addressable设置未找到");
-            return;
+            ContentUpdateScript.CreateContentUpdateGroup(settings, modified, ResGroupRuleConfig.ContentUpdateGroupPrefix);
+            return ContentUpdateScript.BuildContentUpdate(settings, statePath);
         }
-        
-        AddressableAssetSettings.CleanPlayerContent(settings.ActivePlayerDataBuilder);
-        AddressableAssetSettings.BuildPlayerContent(out var result);
-        
-        if (string.IsNullOrEmpty(result.Error))
+        finally
         {
-            AddLogInfo("新构建成功");
-        }
-        else
-        {
-            AddLogInfo($"新构建失败，结果：{result.Error}");
+            foreach (var pair in originalGroups)
+                settings.MoveEntries(pair.Value, pair.Key);
+            foreach (var pair in originalBundleIds)
+                pair.Key.BundleFileId = pair.Value;
+            foreach (var group in settings.groups.Where(group => group != null && !existingGroups.Contains(group)
+                         && group.Name.StartsWith(ResGroupRuleConfig.ContentUpdateGroupPrefix, StringComparison.Ordinal)).ToList())
+                settings.RemoveGroup(group);
+            AssetDatabase.SaveAssets();
         }
     }
 
-    /// <summary>
-    /// 构建热更包
-    /// </summary>
-    private void BuildContentUpdate()
+    private void PrepareDll(bool contentUpdate)
     {
-        string stateBinPath = $"Assets/AddressableAssetsData/{EditorUserBuildSettings.activeBuildTarget.ToString()}/addressables_content_state.bin";
-        if (!File.Exists(stateBinPath))
+        BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
+        if (!contentUpdate)
         {
-            // 团结引擎微信小游戏: activeBuildTarget 枚举名是 MiniGame, 而 Addressables 的目录名是 WeixinMiniGame
-            string fallbackPath = "Assets/AddressableAssetsData/WeixinMiniGame/addressables_content_state.bin";
-            if (File.Exists(fallbackPath))
-                stateBinPath = fallbackPath;
-            else
+            if (string.IsNullOrWhiteSpace(editorPathConfig.dllSourcePath))
+                throw new InvalidOperationException("请配置 HybridCLR DLL 源目录");
+            PrebuildCommand.GenerateAll();
+            CopyDll(Path.Combine(editorPathConfig.dllSourcePath, target.ToString()));
+            return;
+        }
+
+        string folder = Path.GetFullPath(Path.Combine("Temp", "ChainSixHotUpdate", Guid.NewGuid().ToString("N")));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var compilation = PlayerBuildInterface.CompilePlayerScripts(new ScriptCompilationSettings
             {
-                AddLogInfo($"State文件不存在: {stateBinPath}");
-                return;
-            }
+                target = target,
+                group = BuildPipeline.GetBuildTargetGroup(target),
+                options = EditorUserBuildSettings.development ? ScriptCompilationOptions.DevelopmentBuild : ScriptCompilationOptions.None
+            }, folder);
+            if (compilation.assemblies == null || compilation.assemblies.Count == 0)
+                throw new InvalidOperationException("热更 DLL 编译未生成产物");
+            CopyDll(folder);
         }
-
-        var settings = AddressableAssetSettingsDefaultObject.Settings;
-        if (settings == null)
+        finally
         {
-            AddLogInfo("Addressable设置未找到");
-            return;
-        }
-        
-        // 收集修改的资源(远程资源不包含)
-        var modifiedEntries = ContentUpdateScript.GatherModifiedEntries(settings, stateBinPath);
-        if (modifiedEntries != null && modifiedEntries.Count > 0)
-        {
-            // 组名带 Remote_ 前缀：热更 bundle 才能被 ClearInvalidBundle 与客户端缓存清理逻辑识别
-            ContentUpdateScript.CreateContentUpdateGroup(settings, modifiedEntries, "Remote_ContentUpdate");
-        }
-      
-        var result = ContentUpdateScript.BuildContentUpdate(settings, stateBinPath);
-        if (string.IsNullOrEmpty(result.Error))
-        {
-            AddLogInfo($"热更构建成功");
-        }
-        else
-        {
-            AddLogInfo($"构建失败: {result.Error}");
+            Directory.Delete(folder, true);
         }
     }
-    
-    /// <summary>
-    /// 同步华佗热更的脚本dll
-    /// </summary>
-    private void CopyDll()
+
+    private void CopyDll(string source)
     {
-        string source = Path.Combine(editorPathConfig.dllSourcePath, EditorUserBuildSettings.activeBuildTarget.ToString());
-        
-        var settings = HybridCLRSettings.Instance;
-        var hotUpdateAssemblies = settings.hotUpdateAssemblyDefinitions;
-        foreach (var assemblyName in hotUpdateAssemblies)
+        var dlls = HybridCLRSettings.Instance.hotUpdateAssemblyDefinitions.Select(assembly => assembly.name + ".dll").ToArray();
+        if (dlls.Length == 0)
+            throw new InvalidOperationException("HybridCLR 未配置热更程序集");
+        foreach (string dll in dlls)
         {
-            FileUtil.CopyFile(Path.Combine(source, assemblyName.name + ".dll"), Path.Combine(editorPathConfig.dllTargetPath, assemblyName.name + ".dll.bytes"));
-            AddLogInfo("同步dll：" + assemblyName.name + ".dll");
+            string sourcePath = Path.Combine(source, dll);
+            if (!File.Exists(sourcePath) || new FileInfo(sourcePath).Length == 0)
+                throw new FileNotFoundException($"缺少本次构建所需的热更 DLL: {sourcePath}", sourcePath);
+        }
+        Directory.CreateDirectory(editorPathConfig.dllTargetPath);
+        foreach (string dll in dlls)
+        {
+            File.Copy(Path.Combine(source, dll), Path.Combine(editorPathConfig.dllTargetPath, dll + ".bytes"), true);
+            AddLogInfo("同步 DLL: " + dll);
         }
         AssetDatabase.Refresh();
-    }
-    
-    /// <summary>
-    /// 清除无效的bundle
-    /// </summary>
-    private void ClearInvalidBundle()
-    {
-        string absolutePath = GetBundleBuildPath();
-        string version = PlayerSettings.bundleVersion;
-        string catalogPath = Path.Combine(absolutePath, $"catalog/catalog_{version}.json");
-
-        var content = File.ReadAllText(catalogPath);
-        Dictionary<string, object> dict = ParseUtil.DeJson(content) as Dictionary<string, object>;
-        List<object> fileNms = dict["m_InternalIds"] as List<object>;
-        
-        List<string> remoteBundleNames = fileNms
-            .Select(f => f.ToString())
-            .Where(f => Path.GetFileName(f).EndsWith(".bundle") && Path.GetFileName(f).StartsWith("remote_"))
-            .Select(f => Path.GetFileName(f))
-            .ToList();
-        
-        
-        string[] allFiles = Directory.GetFiles(absolutePath, "*", SearchOption.TopDirectoryOnly);
-        foreach (var nm in allFiles)
-        {
-            var fNm = Path.GetFileName(nm);
-            if (fNm.EndsWith(".bundle") && !remoteBundleNames.Contains(fNm))
-            {
-                AddLogInfo("删除文件:" + nm);
-                File.Delete(nm);
-            }
-        }
-        AddLogInfo("清除无效Bundle完成");
-    }
-    
-    /// <summary>
-    /// 将本地bundle拷贝到服务器
-    /// </summary>
-    private void CopyBundle()
-    {
-        string absolutePath = GetBundleBuildPath();
-        string remoteTarget = Path.Combine(editorPathConfig.remotePath, EditorUserBuildSettings.activeBuildTarget.ToString());
-
-        Directory.Delete(remoteTarget, true);
-        FileUtil.CopyDirectory(absolutePath, remoteTarget);
-        AddLogInfo("拷贝完成");
-    }
-
-    /// <summary>
-    /// 获取bundle构建路径
-    /// </summary>
-    /// <returns></returns>
-    private string GetBundleBuildPath()
-    {
-        AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
-        string activeProfileId = settings.activeProfileId;
-        string remoteBuildPath = settings.profileSettings.GetValueByName(activeProfileId, "Remote.BuildPath");
-        string resolvedPath = remoteBuildPath.Replace("[BuildTarget]", EditorUserBuildSettings.activeBuildTarget.ToString());
-        string absolutePath = Path.GetFullPath(resolvedPath);
-        
-        return absolutePath;
     }
 }
