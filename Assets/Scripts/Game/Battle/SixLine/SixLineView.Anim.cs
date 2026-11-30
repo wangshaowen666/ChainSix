@@ -43,8 +43,9 @@ public partial class SixLineView
         public int[] FinalColors;
         public int ReconcileStamp;
         public int LastChain;
-        public GameObject LandingOutline;
-        public Image[] LandingRings;
+        public RectTransform SpecialHintsRoot;
+        public int[] SpecialHintColors;
+        public readonly List<Image> SpecialHintImages = new List<Image>();
         public Image Danger;
     }
 
@@ -146,7 +147,7 @@ public partial class SixLineView
                     a.Tr.localScale = new Vector3(size, size, 1f);
                     if (u < .25f)
                     {
-                        a.Image.sprite = SixLineArt.PlainCircle();
+                        a.Image.sprite = SixLineHud.PlainCircle();
                         a.Image.color = Color.white;
                     }
                     else
@@ -160,7 +161,7 @@ public partial class SixLineView
     private void UpdateSpecialClear(CircleAnim circle, SlVisualEvent visual, float progress)
     {
         var flash = visual.Pattern && progress < .33f;
-        circle.Image.sprite = flash || _art.Ghost == null ? SixLineArt.PlainCircle() : _art.Ghost;
+        circle.Image.sprite = flash || _art.Ghost == null ? SixLineHud.PlainCircle() : _art.Ghost;
         var color = PieceColor(circle.Color);
         var size = 1f;
         if (flash)

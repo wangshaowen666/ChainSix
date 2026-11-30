@@ -10,7 +10,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 5834b5087d578d24c926ce20cd31e6d6, type: 3}
-  m_Name: Remote_GameDll_ContentUpdateGroupSchema
+  m_Name: Remote_DLL_ContentUpdateGroupSchema
   m_EditorClassIdentifier: 
-  m_Group: {fileID: 11400000, guid: 0be944b9221c24bd2b14f1b72958bbb5, type: 2}
+  m_Group: {fileID: 11400000, guid: ee07ee45dfdf049238b02170c7a4ebae, type: 2}
   m_StaticContent: 0

@@ -85,6 +85,12 @@ public class UIPanelBase : MonoBehaviour
         State = PanelState.None;
     }
 
+    protected virtual void OnDestroy()
+    {
+        if (_canvasGroup != null)
+            _canvasGroup.DOKill();
+    }
+
     public virtual void OnClose()
     {
         

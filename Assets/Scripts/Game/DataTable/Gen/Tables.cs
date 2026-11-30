@@ -7,32 +7,95 @@
 // </auto-generated>
 //------------------------------------------------------------------------------
 
+using System;
 using Luban;
 
 namespace cfg
 {
 public partial class Tables
 {
-    public TbSixLineFallSpeed TbSixLineFallSpeed {get; }
-    public TbSixLineRule TbSixLineRule {get; }
-    public TbUIPanel TbUIPanel {get; }
-    public TbEntity TbEntity {get; }
+    private readonly Func<string, ByteBuf> _loader;
 
-    public Tables(System.Func<string, ByteBuf> loader)
+    public Tables(Func<string, ByteBuf> loader)
     {
-        TbSixLineFallSpeed = new TbSixLineFallSpeed(loader("tbsixlinefallspeed"));
-        TbSixLineRule = new TbSixLineRule(loader("tbsixlinerule"));
-        TbUIPanel = new TbUIPanel(loader("tbuipanel"));
-        TbEntity = new TbEntity(loader("tbentity"));
-        ResolveRef();
+        _loader = loader;
     }
-    
-    private void ResolveRef()
+
+    private TbSixLineFallSpeed _TbSixLineFallSpeed;
+    public TbSixLineFallSpeed TbSixLineFallSpeed => _TbSixLineFallSpeed ?? LoadTbSixLineFallSpeed();
+
+    private TbSixLineFallSpeed LoadTbSixLineFallSpeed()
     {
-        TbSixLineFallSpeed.ResolveRef(this);
-        TbSixLineRule.ResolveRef(this);
-        TbUIPanel.ResolveRef(this);
-        TbEntity.ResolveRef(this);
+        var table = new TbSixLineFallSpeed(_loader("tbsixlinefallspeed"));
+        // Store before resolving because two tables can reference each other.
+        _TbSixLineFallSpeed = table;
+        try
+        {
+            table.ResolveRef(this);
+            return table;
+        }
+        catch
+        {
+            _TbSixLineFallSpeed = null;
+            throw;
+        }
+    }
+    private TbSixLineRule _TbSixLineRule;
+    public TbSixLineRule TbSixLineRule => _TbSixLineRule ?? LoadTbSixLineRule();
+
+    private TbSixLineRule LoadTbSixLineRule()
+    {
+        var table = new TbSixLineRule(_loader("tbsixlinerule"));
+        // Store before resolving because two tables can reference each other.
+        _TbSixLineRule = table;
+        try
+        {
+            table.ResolveRef(this);
+            return table;
+        }
+        catch
+        {
+            _TbSixLineRule = null;
+            throw;
+        }
+    }
+    private TbUIPanel _TbUIPanel;
+    public TbUIPanel TbUIPanel => _TbUIPanel ?? LoadTbUIPanel();
+
+    private TbUIPanel LoadTbUIPanel()
+    {
+        var table = new TbUIPanel(_loader("tbuipanel"));
+        // Store before resolving because two tables can reference each other.
+        _TbUIPanel = table;
+        try
+        {
+            table.ResolveRef(this);
+            return table;
+        }
+        catch
+        {
+            _TbUIPanel = null;
+            throw;
+        }
+    }
+    private TbEntity _TbEntity;
+    public TbEntity TbEntity => _TbEntity ?? LoadTbEntity();
+
+    private TbEntity LoadTbEntity()
+    {
+        var table = new TbEntity(_loader("tbentity"));
+        // Store before resolving because two tables can reference each other.
+        _TbEntity = table;
+        try
+        {
+            table.ResolveRef(this);
+            return table;
+        }
+        catch
+        {
+            _TbEntity = null;
+            throw;
+        }
     }
 }
 

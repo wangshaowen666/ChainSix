@@ -14,6 +14,10 @@ using UnityEngine.UI;
 /// <summary>六连珠模式入口，场景切换交给 ProcedureMain。</summary>
 public class MainPanel : UIPanelBase
 {
+    private TMP_Text _status;
+
+    public void SetStatus(string text) => _status.text = text;
+
     public override void OnInit(DUIPanel cfg)
     {
         base.OnInit(cfg);
@@ -24,6 +28,7 @@ public class MainPanel : UIPanelBase
         fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
         fit.aspectRatio = 9f / 16f;
 
+        _status = CreateText(content, "LoadStatus", "", 55, new Vector2(.1f, .21f), new Vector2(.9f, .29f));
         CreateText(content, "Title", "六连珠", 180, new Vector2(.10f, .67f), new Vector2(.90f, .82f));
         CreateMode(content, "Endless", "无尽模式", "单人挑战", .47f, new Color(.16f, .36f, .46f),
             BattleMode.SixLineEndless);

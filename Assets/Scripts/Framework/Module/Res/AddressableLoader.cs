@@ -68,12 +68,11 @@ public class AddressableLoader : IResLoader
         }
     }
 
-    public async UniTask LoadSceneAsync(string sceneName, Action<float> onProgress = null)
+    public async UniTask<bool> LoadSceneAsync(string sceneName, Action<float> onProgress = null)
     {
+        var handle = Addressables.LoadSceneAsync(sceneName, LoadSceneMode.Single);
         try
         {
-            var handle = Addressables.LoadSceneAsync(sceneName, LoadSceneMode.Single);
-
             while (!handle.IsDone)
             {
                 onProgress?.Invoke(handle.PercentComplete);
@@ -81,17 +80,16 @@ public class AddressableLoader : IResLoader
             }
 
             if (handle.Status != AsyncOperationStatus.Succeeded)
-            {
-                Addressables.Release(handle);
-                Log.Error("场景加载失败:", sceneName);
-                return;
-            }
-
+                throw handle.OperationException ?? new InvalidOperationException($"场景加载失败 {sceneName}");
             onProgress?.Invoke(1f);
+            return true;
         }
-        catch (Exception e)
+        catch (Exception error)
         {
-            Log.Error("场景加载异常:", sceneName, e.Message, e.StackTrace);
+            if (handle.IsValid() && handle.Status != AsyncOperationStatus.Succeeded)
+                Addressables.Release(handle);
+            Log.Error("场景加载失败", sceneName, error);
+            return false;
         }
     }
 

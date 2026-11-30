@@ -7,7 +7,8 @@
         "GUID:84651a3751eca9349aac36a66bba901b",
         "GUID:2373f786d14518f44b0f475db77ba4de",
         "GUID:24248ba87ffaf463ab22492ca837fdba",
-        "GUID:687f354a74f5a4d679a265693211c32b"
+        "GUID:687f354a74f5a4d679a265693211c32b",
+        "GUID:20537facb154248b086b05475c40318e"
     ],
     "includePlatforms": [
         "Editor"

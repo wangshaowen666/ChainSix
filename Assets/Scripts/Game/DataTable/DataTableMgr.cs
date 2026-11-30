@@ -2,10 +2,11 @@
  * File: DataTableCtr.cs
  * Author: Wsw
  * Feedback: 614270423@qq.com
- * Time: 2026/01/07 13:27:28 
+ * Time: 2026/01/07 13:27:28
  *--------------------------------------------------------------
  */
 
+using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using cfg;
@@ -14,15 +15,12 @@ using UnityEngine;
 
 public class DataTableMgr : ManagerBase
 {
-    private const string TableLabel = "datatable";
-    
-    private readonly Dictionary<string, byte[]> _preloadedTableBytes = new Dictionary<string, byte[]>();
-    private bool _isLoaded = false;
-    /// <summary>
-    /// 检查数据表是否已加载
-    /// </summary>
-    public bool IsLoaded => _isLoaded;
-    
+    public const string SixLineLabel = "tables.sixline";
+
+    private readonly Dictionary<string, byte[]> _tableBytes = new Dictionary<string, byte[]>();
+    private readonly HashSet<string> _loadedScopes = new HashSet<string>();
+    public bool IsLoaded => _tables != null;
+
     // 导表工具自动补全下列属性
     private cfg.Tables _tables;
     public TbSixLineRule TbSixLineRule => _tables.TbSixLineRule;
@@ -32,48 +30,45 @@ public class DataTableMgr : ManagerBase
 
     public void LoadTable()
     {
-        if (_isLoaded)
-        {
-            Log.Warning("数据表已经加载，请勿重复加载");
-            return;
-        }
-        
-        _tables = new cfg.Tables(LoadByteBuf);
-        _isLoaded = true;
+        if (_tables == null)
+            _tables = new cfg.Tables(LoadByteBuf);
     }
-    
-    /// <summary>
-    /// 重新加载数据表
-    /// </summary>
+
     public void ReloadTable()
     {
-        _tables = null;
-        _isLoaded = false;
-        LoadTable();
+        _tables = new cfg.Tables(LoadByteBuf);
     }
 
-    /// <summary>
-    /// 异步预载所有配置表bytes（按标签统一加载，无需维护文件列表；键为 TextAsset.name，与 Luban loader 的文件名一致）。
-    /// 必须在 LoadTable 之前完成：WebGL/小游戏无同步加载能力，未预载的表直接报错
-    /// </summary>
-    public async UniTask PreloadTableBytesAsync()
-    {
-        var assets = await CoreMgr.Res.PreloadWithLabel<TextAsset>(TableLabel);
-        if (assets == null)
-        {
-            Log.Error($"配置表预载失败: {TableLabel}");
-            return;
-        }
+    public UniTask PreloadTableBytesAsync() => PreloadScopeAsync(LaunchConfig.GlobalTablesLabel);
+    public UniTask PreloadSixLineAsync() => PreloadScopeAsync(SixLineLabel);
 
-        foreach (var ta in assets)
-            _preloadedTableBytes[ta.name] = ta.bytes;
+    private async UniTask PreloadScopeAsync(string label)
+    {
+        if (_loadedScopes.Contains(label))
+            return;
+
+        var assets = await CoreMgr.Res.PreloadWithLabel<TextAsset>(label);
+        if (assets == null)
+            throw new InvalidOperationException($"配置表预载失败 {label}");
+        try
+        {
+            if (assets.Count == 0)
+                throw new InvalidOperationException($"配置表批次为空 {label}");
+            foreach (var asset in assets)
+                _tableBytes[asset.name] = asset.bytes;
+            _loadedScopes.Add(label);
+            LoadTable();
+        }
+        finally
+        {
+            CoreMgr.Res.Unload(label);
+        }
     }
 
     private ByteBuf LoadByteBuf(string file)
     {
-        if (_preloadedTableBytes.TryGetValue(file, out var bytes))
-            return new ByteBuf(bytes);
-
-        throw new System.Exception($"配置表bytes未预载: {file}（检查资产是否打上 {TableLabel} 标签，且 PreloadTableBytesAsync 先于 LoadTable 执行）");
+        return _tableBytes.TryGetValue(file, out var bytes)
+            ? new ByteBuf(bytes)
+            : throw new InvalidOperationException($"配置表尚未预载 {file}");
     }
 }

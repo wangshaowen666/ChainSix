@@ -15,7 +15,7 @@ MonoBehaviour:
   m_GroupName: Remote_Scene
   m_Data:
     m_SerializedData: []
-  m_GUID: 74c7704b8d5dc45d981ba938c3332ea9
+  m_GUID: 0418b2beb3274497eb6ddafda49e2d37
   m_SerializeEntries:
   - m_GUID: 3b6e9d2a7c4f58e1a9d3b6c8f0e2a4d7
     m_Address: Battle
@@ -31,5 +31,5 @@ MonoBehaviour:
   m_Settings: {fileID: 11400000, guid: 818d4a897d9db4617ac0dbf9f06490a2, type: 2}
   m_SchemaSet:
     m_Schemas:
-    - {fileID: 11400000, guid: 8a245fd6adae641059ee9dee76815679, type: 2}
-    - {fileID: 11400000, guid: 5aa9cbb88852543d9b0b114b911ffb6c, type: 2}
+    - {fileID: 11400000, guid: c66bba423c7bf404386018a88ef03e8d, type: 2}
+    - {fileID: 11400000, guid: e2233d910771f4c028988d85f32b1dd1, type: 2}

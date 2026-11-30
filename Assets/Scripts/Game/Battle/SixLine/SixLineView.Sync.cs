@@ -15,6 +15,7 @@ public partial class SixLineView
                         GetCircle(bv, p.Board.PieceIds[i], p.Board.Cells[i], CellLocal(r, c, bv.Cell));
                 }
             bv.Initialized = true;
+            SyncBoardGuides(p.Board.Cells, bv);
         }
 
         if (p.PresentationFrame != bv.LastPresentationFrame && p.VisualEventCount > 0)
@@ -28,6 +29,7 @@ public partial class SixLineView
             bv.LastChain = 0;
             bv.Playing = true;
             bv.TriActive = false;
+            bv.SpecialHintsRoot.gameObject.SetActive(false);
             Array.Clear(bv.TriAnims, 0, bv.TriAnims.Length);
             Array.Copy(p.VisualEvents, bv.Events, bv.EventCount);
             Array.Clear(bv.Started, 0, bv.EventCount);
@@ -36,7 +38,8 @@ public partial class SixLineView
             Array.Copy(p.Board.Cells, bv.FinalColors, _logic.TotalCells);
         }
 
-        SyncBoardGuides(p, bv);
+        if (_logic.GameOver && bv.SpecialHintsRoot.gameObject.activeSelf)
+            bv.SpecialHintsRoot.gameObject.SetActive(false);
         if (bv.Playing || p.Tri.State == SixLineLogic.PieceState.None)
             return;
         var tri = p.Tri;
@@ -59,32 +62,58 @@ public partial class SixLineView
         bv.TargetAngle = -tri.RotationTurns * 60f;
     }
 
-    private void SyncBoardGuides(SixLineLogic.Player player, BoardView board)
+    private void SyncBoardGuides(int[] cells, BoardView board)
     {
-        int row = 0, slot = 0;
-        var showLanding = !board.Playing && _logic.TryGetLanding(player, out row, out slot);
-        if (board.LandingOutline.activeSelf != showLanding)
-            board.LandingOutline.SetActive(showLanding);
-        if (showLanding)
-        {
-            for (int i = 0; i < board.LandingRings.Length; i++)
-            {
-                SixLineLogic.GetLandingCell(player.Tri.Rotation, row, slot, i, out var cellRow, out var cellCol, out var colorSlot);
-                var ring = board.LandingRings[i];
-                ring.transform.localPosition = CellLocal(cellRow, cellCol, board.Cell);
-                var color = PieceColor(player.Tri.Colors[colorSlot]);
-                color.a = .56f;
-                ring.color = color;
-            }
-        }
-
-        if (board.Playing)
-            return;
         var dangerStart = _logic.RowStart(_logic.Rows - _logic.DangerRows);
         var danger = false;
         for (int i = dangerStart; i < _logic.TotalCells && !danger; i++)
-            danger = player.Board.Cells[i] != SixLineLogic.EmptyColor;
+            danger = cells[i] != SixLineLogic.EmptyColor;
         board.Danger.color = DangerColor(danger);
+
+        if (_logic.GameOver)
+        {
+            board.SpecialHintsRoot.gameObject.SetActive(false);
+            return;
+        }
+
+        // 结算轨迹播完才展示新提示，避免提前标出画面中仍被棋子占用的格子。
+        _logic.GetSpecialHints(cells, board.SpecialHintColors);
+        var used = 0;
+        var diameter = board.Cell * .96f;
+        for (int row = 0; row < _logic.Rows; row++)
+            for (int col = 0; col < _logic.RowCells(row); col++)
+            {
+                var mask = board.SpecialHintColors[_logic.RowStart(row) + col];
+                if (mask == 0)
+                    continue;
+
+                var count = 0;
+                for (int bits = mask; bits != 0; bits &= bits - 1)
+                    count++;
+                var size = diameter / count;
+                var position = CellLocal(row, col, board.Cell);
+                position.x -= (count - 1) * size * .5f;
+                for (int color = SixLineLogic.ColorMin; color <= _logic.ColorMax; color++)
+                {
+                    if ((mask & (1 << (color - 1))) == 0)
+                        continue;
+                    if (used == board.SpecialHintImages.Count)
+                        board.SpecialHintImages.Add(MakeImage(board.SpecialHintsRoot, $"Hint_{used}", diameter, diameter,
+                            _art.Ghost != null ? _art.Ghost : SixLineHud.PlainCircle()));
+                    var image = board.SpecialHintImages[used++];
+                    image.rectTransform.sizeDelta = new Vector2(size, size);
+                    image.rectTransform.localPosition = position;
+                    var tint = PieceColor(color);
+                    tint.a = .65f;
+                    image.color = tint;
+                    image.gameObject.SetActive(true);
+                    position.x += size;
+                }
+            }
+
+        for (int i = used; i < board.SpecialHintImages.Count; i++)
+            board.SpecialHintImages[i].gameObject.SetActive(false);
+        board.SpecialHintsRoot.gameObject.SetActive(used > 0);
     }
 
     private CircleAnim GetCircle(BoardView bv, int id, int color, Vector3 position)
@@ -143,6 +172,7 @@ public partial class SixLineView
                 bv.Recycle.Add(pair.Value);
         for (int i = 0; i < bv.Recycle.Count; i++)
             RecycleCircle(bv, bv.Recycle[i]);
+        SyncBoardGuides(bv.FinalColors, bv);
     }
 
     private static Vector3 CellLocal(int row, int col, float cell)

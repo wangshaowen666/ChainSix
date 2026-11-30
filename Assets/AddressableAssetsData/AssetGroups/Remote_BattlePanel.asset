@@ -15,10 +15,20 @@ MonoBehaviour:
   m_GroupName: Remote_BattlePanel
   m_Data:
     m_SerializedData: []
-  m_GUID: 45058afde0e434b24aaf3d5f76e6cfc8
+  m_GUID: a65a4f1cc3cb742efa9aea3a3a8c582a
   m_SerializeEntries:
   - m_GUID: a9c3e7b2d6f8415a9e2c6b8d4f7a3e61
     m_Address: BattlePanel
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: dcbf07c16352c4e9aab56e06264e40db
+    m_Address: BattlePanelAtlas
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: ddae1fad04924d6e8df84df71c00aed6
+    m_Address: SlStar_Background
     m_ReadOnly: 0
     m_SerializedLabels: []
     FlaggedDuringContentUpdateRestriction: 0

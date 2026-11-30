@@ -51,15 +51,16 @@ public class UIMgr : ManagerBase
                 return;
 
             var pnl = HasPanel(cfg.Id);
-            if (pnl != null && pnl.State != PanelState.Active)
+            if (pnl != null)
             {
-                group.MoveToTop(pnl, userData);
+                if (pnl.State != PanelState.Active)
+                    group.MoveToTop(pnl, userData);
                 return;
             }
         }
 
         uint loadingId = AutoID.GetID();
-        UIPanelBase panel = _uiPanelPool.GetObj(id.ToString());
+        UIPanelBase panel = _uiPanelPool.GetObj(cfg.Name);
         if (panel == null)
         {
             _loadingPanelIdMap.Add(loadingId, id);
@@ -96,10 +97,9 @@ public class UIMgr : ManagerBase
     public void PanelOff(UIPanelBase panel)
     {
         var cfg = GameMgr.DataTable.TbUIPanel[panel.PnlId];
-        _uiPanelPool.PutObj(panel.PnlId.ToString(), panel);
-        
         var group = _layerGroupMap[cfg.Group];
         group.RemovePanel(panel);
+        ReleasePanel(panel, cfg);
     }
 
     public void PanelOffAll()
@@ -111,7 +111,7 @@ public class UIMgr : ManagerBase
 
         foreach (var kv in _layerGroupMap)
         {
-            kv.Value.RemoveAll();
+            kv.Value.RemoveAll(panel => ReleasePanel(panel, GameMgr.DataTable.TbUIPanel[panel.PnlId]));
         }
     }
 
@@ -125,21 +125,40 @@ public class UIMgr : ManagerBase
         return null;
     }
     
+    private void ReleasePanel(UIPanelBase panel, DUIPanel info)
+    {
+        string address = info.Name;
+        if (info.Id == DPnlId.BattlePanel)
+        {
+            Object.Destroy(panel.gameObject);
+            CoreMgr.Res.Unload(address);
+            return;
+        }
+        _uiPanelPool.PutObj(address, panel);
+    }
+
     private async UniTaskVoid LoadPanelAsync(uint loadingId, DUIPanel cfg, UIGroup group, object userData)
     {
-        var obj = await CoreMgr.Res.LoadAsync<GameObject>(cfg.Name);
+        string address = cfg.Name;
+        var obj = await CoreMgr.Res.LoadAsync<GameObject>(address);
         _loadingPanelIdMap.Remove(loadingId, out var pnlId);
-        // 加载的过程中被关闭了
+        if (obj == null)
+            return;
         if (pnlId == 0)
         {
-            // todo 这里加载到内存，但没有实例化，卸载的时候要注意
+            CoreMgr.Res.Unload(address);
             return;
         }
 
         var prefab = Object.Instantiate(obj, group.Trans);
         var panel = prefab.GetComponent<UIPanelBase>();
         if (panel == null)
-            throw new System.Exception("预制体上缺少UIPanelBase脚本");
+        {
+            Object.Destroy(prefab);
+            CoreMgr.Res.Unload(address);
+            Log.Error("预制体缺少 UIPanelBase", address);
+            return;
+        }
 
         // 面板自带 GraphicRaycaster，嵌套 Canvas 也需要相机才能正确换算触控坐标。
         var canvas = prefab.GetComponent<Canvas>();

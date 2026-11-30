@@ -7,6 +7,7 @@
  */
 
 using System;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
@@ -28,8 +29,9 @@ public partial class SixLineView : BattleView
     private SixLineLogic _logic;
     private SlLocalDriver _driver;
     private SlTouchInput _touchInput;
+    private BattlePanel _panel;
     private SixLineHud _hud;
-    private SixLineArt _art;
+    private SixLineHud.SpriteResources _art;
     private long _seed;
     private bool _resultRevealed;
 
@@ -48,6 +50,7 @@ public partial class SixLineView : BattleView
         _logic = new SixLineLogic(_seed, GameMgr.DataTable.TbSixLineRule.Get(1),
             GameMgr.DataTable.TbSixLineFallSpeed.DataList, endless: _mode == BattleMode.SixLineEndless);
         _driver = new SlLocalDriver(_logic, ReadyFrames);
+        _driver.Pause();
         _touchInput = new SlTouchInput(0);
         _driver.RegisterInput(new SlKeyboardInput(0));
         _driver.RegisterInput(_touchInput);
@@ -57,6 +60,7 @@ public partial class SixLineView : BattleView
 
         if (GameMgr.UI.HasPanel(cfg.DPnlId.BattlePanel) is BattlePanel panel)
             AttachHud(panel);
+        LoadArtAsync(_driver).Forget();
         Log.Info("[六连珠] 进入战斗, 种子:", _seed);
     }
 
@@ -69,12 +73,10 @@ public partial class SixLineView : BattleView
             _driver.Dispose();
             _driver = null;
         }
-        _hud?.Dispose();
-        _hud = null;
+        DetachHud(_panel);
         _touchInput = null;
+        _art?.Dispose();
         _art = null;
-        _p0 = null;
-        _p1 = null;
         _logic = null;
     }
 
@@ -112,13 +114,62 @@ public partial class SixLineView : BattleView
 
     public void AttachHud(BattlePanel panel)
     {
-        if (_logic == null)
+        if (_logic == null || _panel == panel)
             return;
+        DetachHud(_panel);
+        _panel = panel;
+        OpenHudWhenReady();
+    }
+
+    public void DetachHud(BattlePanel panel)
+    {
+        if (_panel != panel)
+            return;
+        _driver?.Pause();
         _hud?.Dispose();
-        _hud = panel.CreateSixLineHud(_logic.IsEndless, _touchInput,
+        _hud = null;
+        _panel = null;
+        _p0 = null;
+        _p1 = null;
+    }
+
+    private async UniTask LoadArtAsync(SlLocalDriver driver)
+    {
+        SixLineHud.SpriteResources art;
+        try
+        {
+            art = await SixLineHud.SpriteResources.LoadAsync();
+        }
+        catch (Exception error)
+        {
+            Log.Error("战斗图片加载异常:", error);
+            art = new SixLineHud.SpriteResources();
+        }
+        if (_driver != driver)
+        {
+            art.Dispose();
+            return;
+        }
+        _art = art;
+        OpenHudWhenReady();
+        LoadBackgroundAsync(art).Forget();
+    }
+
+    private async UniTask LoadBackgroundAsync(SixLineHud.SpriteResources art)
+    {
+        var sprite = await art.LoadBackgroundAsync();
+        if (_art == art)
+            _hud?.SetBackground(sprite);
+    }
+
+    private void OpenHudWhenReady()
+    {
+        if (_panel == null || _art == null || _hud != null)
+            return;
+        _hud = _panel.CreateSixLineHud(_art, _logic.IsEndless, _touchInput,
             () => GameMgr.Battle.EnterBattle(_mode),
             () => GameMgr.Event.Send(GameEvent.ProcedureExitBattle));
-        _art = panel.SixLineArt;
+        _hud.SetBackground(_art.Background);
         _p0 = BuildBoard(_hud.MainBoardSlot, "P0Board", CellSize, 0);
         _p1 = _logic.IsEndless ? null : BuildBoard(_hud.OpponentBoardSlot, "P1Board", CellSize, 1);
         SyncPlayer(_logic.Players[0], _p0);
@@ -127,6 +178,7 @@ public partial class SixLineView : BattleView
         _hud.Refresh(_logic, !PresentationBusy());
         _hud.UpdateReady(_driver.ReadyFramesRemaining, _driver.CurFrameId, _logic.GameOver);
         LayoutBoards();
+        _driver.Resume();
     }
 
     private void LayoutBoards()

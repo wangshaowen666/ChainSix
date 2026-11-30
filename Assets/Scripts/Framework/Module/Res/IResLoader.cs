@@ -27,7 +27,7 @@ public interface IResLoader
     /// </summary>
     /// <param name="sceneName">场景名称</param>
     /// <param name="onProgress">加载进度回调（0~1）</param>
-    UniTask LoadSceneAsync(string sceneName, Action<float> onProgress = null);
+    UniTask<bool> LoadSceneAsync(string sceneName, Action<float> onProgress = null);
 
     /// <summary>
     /// 卸载指定key的资源

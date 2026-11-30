@@ -71,7 +71,7 @@ public partial class ToolBox
             }
             
             string tablesContent = File.ReadAllText(tablePath);
-            Regex tablePropertyRegex = new Regex(@"^\s*public\s+(\w+)\s+(\w+)\s+\{get;\s+\}\s*$", RegexOptions.Multiline);
+            Regex tablePropertyRegex = new Regex(@"^\s*public\s+(\w+)\s+(\w+)\s+(?:\{get;\s+\}|=>[^;]+;)\s*$", RegexOptions.Multiline);
             List<Tuple<string, string>> tableProperties = new List<Tuple<string, string>>();
             HashSet<string> validPropertyNames = new HashSet<string>();
             

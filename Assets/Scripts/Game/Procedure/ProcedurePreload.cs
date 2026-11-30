@@ -2,7 +2,7 @@
  * File: ProcedurePreload.cs
  * Author: Wsw
  * Feedback: 614270423@qq.com
- * Time: 2025/11/13 13:36:48 
+ * Time: 2025/11/13 13:36:48
  *--------------------------------------------------------------
  */
 
@@ -18,28 +18,29 @@ public static class ProcedureKey
 public class ProcedurePreload : ProcedureBase
 {
     private LaunchPanel _loginPanel;
-    
+
     public override void OnEnter()
     {
         base.OnEnter();
         AsyncRun().Forget();
     }
-    
+
     private async UniTaskVoid AsyncRun()
     {
         _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
-        _loginPanel.SetTip("编译着色器中...", 0.9f);
-
-        // 加载配置表（表bytes必须先异步预载，WebGL/小游戏无同步加载能力）
-        await GameMgr.DataTable.PreloadTableBytesAsync();
-        GameMgr.DataTable.LoadTable();
-        
-        await UniTask.Yield();
-        
-        _fsm.SetData(ProcedureKey.BattleMode, BattleMode.SixLineEndless);
-        _fsm.SetData(ProcedureKey.SceneName, GameConfig.MainScene);
-        //_fsm.SetData(ProcedureKey.SceneName, GameConfig.TestScene);
-        
-        ChangeTo<ProcedureChangeScene>();
+        _loginPanel.SetTip("正在加载全局配置...", .9f);
+        try
+        {
+            await GameMgr.DataTable.PreloadTableBytesAsync();
+            _ = GameMgr.DataTable.TbUIPanel;
+            _fsm.SetData(ProcedureKey.BattleMode, BattleMode.SixLineEndless);
+            _fsm.SetData(ProcedureKey.SceneName, GameConfig.MainScene);
+            ChangeTo<ProcedureChangeScene>();
+        }
+        catch (System.Exception error)
+        {
+            Log.Warning("大厅配置加载失败", error);
+            _loginPanel.ShowRetry("大厅配置加载失败，点击重试", () => AsyncRun().Forget());
+        }
     }
 }

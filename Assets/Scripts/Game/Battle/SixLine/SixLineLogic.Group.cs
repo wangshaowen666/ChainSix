@@ -189,18 +189,7 @@ public partial class SixLineLogic
         VerticalFirst,
     }
 
-    public bool TryGetLanding(Player p, out int row, out int slot)
-    {
-        var tri = p.Tri;
-        row = slot = -1;
-        if (GameOver || tri.State == PieceState.None)
-            return false;
-
-        var contactY = ContactY(p, tri.Rotation, tri.X, tri.Y);
-        return FindLockPlacement(p, contactY, out row, out slot, out _) && row + 1 < Rows;
-    }
-
-    internal static void GetLandingCell(int rotation, int row, int slot, int ball, out int cellRow, out int cellCol, out int colorSlot)
+    private static void GetLandingCell(int rotation, int row, int slot, int ball, out int cellRow, out int cellCol, out int colorSlot)
     {
         var up = (rotation & 1) == 0;
         cellRow = row + ((ball == 2 ? up : !up) ? 1 : 0);

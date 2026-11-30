@@ -15,7 +15,7 @@ MonoBehaviour:
   m_GroupName: Remote_MainPanel
   m_Data:
     m_SerializedData: []
-  m_GUID: 2be6bedc414c6490791809ef74a52c03
+  m_GUID: 63c5b23f8510641a6848739608c9a1b5
   m_SerializeEntries:
   - m_GUID: f2a6c8e4b9d3417a5c8e2f6b9a4d3c85
     m_Address: MainPanel

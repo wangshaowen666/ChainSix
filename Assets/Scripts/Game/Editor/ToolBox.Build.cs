@@ -31,7 +31,7 @@ public partial class ToolBox
         BuildAndPublishBundles(true);
     }
 
-    [HorizontalGroup("打包工具/水平布局", width:90)]
+    [HorizontalGroup("打包工具/水平布局", width:100)]
     [Button("构建新Bundle", ButtonSizes.Large)]
     public void NewBuild()
     {
@@ -72,6 +72,7 @@ public partial class ToolBox
             if (!SyncResGroups(true, contentUpdate))
                 return;
 
+            ProjectConfigData.GenerateBuildLayout = true;
             AddressablesPlayerBuildResult result;
             if (contentUpdate)
             {
@@ -114,6 +115,7 @@ public partial class ToolBox
                 return;
             }
             
+            RequireLocalAot();
             string projectRootPath = Directory.GetParent(Application.dataPath)?.FullName;
             BuildTarget buildTarget = EditorUserBuildSettings.activeBuildTarget;
             
@@ -200,24 +202,33 @@ public partial class ToolBox
     [Button("微信小游戏包", ButtonSizes.Large)]
     public void BuildVXPackage()
     {
-        EditorApplication.ExecuteMenuItem("微信小游戏/转换小游戏");
+        try
+        {
+            RequireLocalAot();
+            EditorApplication.ExecuteMenuItem("微信小游戏/转换小游戏");
+        }
+        catch (Exception error)
+        {
+            AddLogInfo(error.Message);
+            Log.Warning(error);
+        }
     }
 
-    [HorizontalGroup("打包工具/同步布局")]
+    [HorizontalGroup("打包工具/同步布局", width: 100)]
     [Button("预览分组差异", ButtonSizes.Large)]
     public void PreviewResGroupButton()
     {
         SyncResGroups(false);
     }
 
-    [HorizontalGroup("打包工具/同步布局")]
+    [HorizontalGroup("打包工具/同步布局", width: 100)]
     [Button("同步资源分组", ButtonSizes.Large)]
     public void SyncResGroupButton()
     {
         SyncResGroups();
     }
 
-    [HorizontalGroup("打包工具/同步布局")]
+    [HorizontalGroup("打包工具/同步布局", width: 100)]
     [Button("分析重复依赖", ButtonSizes.Large)]
     public void AnalyzeResGroupButton()
     {
@@ -267,6 +278,7 @@ public partial class ToolBox
             if (string.IsNullOrWhiteSpace(editorPathConfig.dllSourcePath))
                 throw new InvalidOperationException("请配置 HybridCLR DLL 源目录");
             PrebuildCommand.GenerateAll();
+            PrepareLocalAot(target);
             CopyDll(Path.Combine(editorPathConfig.dllSourcePath, target.ToString()));
             return;
         }
@@ -289,6 +301,36 @@ public partial class ToolBox
         {
             Directory.Delete(folder, true);
         }
+    }
+
+    private static void PrepareLocalAot(BuildTarget target)
+    {
+        string source = HybridCLR.Editor.SettingsUtil.GetAssembliesPostIl2CppStripDir(target);
+        const string destination = "Assets/Resources/Bootstrap/Aot";
+        foreach (string name in LaunchConfig.AotAssemblies)
+        {
+            var file = Path.Combine(source, name);
+            if (!File.Exists(file) || new FileInfo(file).Length == 0)
+                throw new FileNotFoundException($"当前平台缺少裁剪后 AOT 程序集 {name}", file);
+        }
+        Directory.CreateDirectory(destination);
+        foreach (string name in LaunchConfig.AotAssemblies)
+            File.Copy(Path.Combine(source, name), Path.Combine(destination, name + ".bytes"), true);
+        File.WriteAllText(Path.Combine(destination, "PlayerBaseline.txt"), AotPlayerBaseline(target));
+        AssetDatabase.Refresh();
+    }
+
+    private static string AotPlayerBaseline(BuildTarget target)
+    {
+        return $"{target}/{PlayerSettings.bundleVersion}/{ResBundleRelease.LayoutVersion}";
+    }
+
+    private static void RequireLocalAot()
+    {
+        var marker = Resources.Load<TextAsset>("Bootstrap/Aot/PlayerBaseline");
+        if (marker == null || marker.text != AotPlayerBaseline(EditorUserBuildSettings.activeBuildTarget) ||
+            LaunchConfig.AotAssemblies.Any(name => Resources.Load<TextAsset>("Bootstrap/Aot/" + name) == null))
+            throw new InvalidOperationException("当前平台或 Player 版本缺少 AOT 启动资源，请先构建新 Bundle");
     }
 
     private void CopyDll(string source)

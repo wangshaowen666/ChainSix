@@ -1,69 +1,62 @@
-/*--------------------------------------------------------------
- * File: ProcedureResCheckAA.cs
- * Author: Wsw
- * Feedback: 614270423@qq.com
- * Time: 2025/12/11 14:09:47 
- *--------------------------------------------------------------
- */
-
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using Cysharp.Threading.Tasks;
+
 public class ProcedureResCheckAA : ProcedureBase
 {
-    private const int Mb = 1024 * 1024;
-    
-    private AddressableHelper _helper;
-    private LaunchPanel _loginPanel;
-
-    public override void OnInit(Fsm fsm)
+    public static readonly IReadOnlyList<string> HomeDownloadKeys = Array.AsReadOnly(new[]
     {
-        base.OnInit(fsm);
-        _helper = new AddressableHelper();
-        _helper.OnDownloadProgress += OnHelperDownloadProgress;
-    }
+        "Main", "MainPanel", "LoadingPanel", LaunchConfig.GlobalTablesLabel
+    });
+
+    private readonly AddressableHelper _helper = new AddressableHelper();
+    private LaunchPanel _loginPanel;
 
     public override void OnEnter()
     {
         base.OnEnter();
-        
         _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
-        AsyncRun().Forget();
+        StartDownload();
     }
 
-    private async UniTaskVoid AsyncRun()
+    private void StartDownload() => PrepareHomeAsync().Forget();
+
+    private async UniTask PrepareHomeAsync()
     {
         try
         {
-            _loginPanel.SetTip("更新资源列表...", 0.3f);
+            _loginPanel.SetTip("正在检查资源版本...", .3f);
+            using (var initialize = new CancellationTokenSource())
+            using (initialize.CancelAfterSlim(TimeSpan.FromSeconds(15), DelayType.Realtime))
+                await _helper.InitializeAsync(initialize.Token);
 
-            // WX 桥接层请求超时后，C# 侧的 await 永远不返回——没有异常、没有失败状态
-            await _helper.InitAsync().Timeout(TimeSpan.FromSeconds(10));
-            await _helper.UpdateCatalog().Timeout(TimeSpan.FromSeconds(10));
-            await _helper.CheckRes().Timeout(TimeSpan.FromSeconds(10));
-            await _helper.Download(); 
+            using (var catalog = new CancellationTokenSource())
+            using (catalog.CancelAfterSlim(TimeSpan.FromSeconds(15), DelayType.Realtime))
+            {
+                try { await _helper.UpdateCatalog(catalog.Token); }
+                catch (Exception error) { Log.Warning("使用现有 Catalog 继续检查大厅资源", error); }
+            }
 
+#if UNITY_EDITOR
+            var keys = HomeDownloadKeys;
+#else
+            var keys = new[] { LaunchConfig.HotEntryAddress }.Concat(HomeDownloadKeys).ToArray();
+#endif
+            using var download = new CancellationTokenSource();
+            using var timeout = download.CancelAfterSlim(TimeSpan.FromSeconds(90), DelayType.Realtime);
+            await ContentDownloader.DownloadAsync(keys, (done, total) =>
+            {
+                float progress = total > 0 ? (float)(done / (double)total) : 1f;
+                _loginPanel.SetTip($"正在下载大厅资源 {progress:P0}", .3f + .55f * progress);
+            }, download.Token);
             ChangeTo<ProcedureLoadDll>();
         }
-        catch (ResourceUpdateException e)
+        catch (Exception error)
         {
-            // 目前服务器为内网，我希望在外网能够跳过热更直接进游戏玩单机模式
-            ChangeTo<ProcedureLoadDll>();
-            Log.Error("热更失败:", e.ErrorCode, e.Message, e.InnerException, e.StackTrace);
+            Log.Warning("大厅资源准备失败", error);
+            _loginPanel.ShowRetry("大厅资源加载失败，点击重试", StartDownload);
         }
-        catch (TimeoutException e)
-        {
-            ChangeTo<ProcedureLoadDll>();
-            Log.Error("热更超时:", e.Message, e.InnerException, e.StackTrace);
-        }
-        
-        catch (Exception e)
-        {
-            Log.Error("更新执行出错:", e.Message, e.InnerException, e.StackTrace);
-        }
-    }
-    
-    private void OnHelperDownloadProgress(float arg1, long arg2, long arg3)
-    {
-        _loginPanel.SetTip($"资源下载中...({(arg2 / Mb):F2}/{(arg3 / Mb):F2})", 0.3f + 0.4f * arg1);
     }
 }

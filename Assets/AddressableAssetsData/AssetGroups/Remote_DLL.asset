@@ -10,12 +10,12 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: bbb281ee3bf0b054c82ac2347e9e782c, type: 3}
-  m_Name: Remote_GameDll
+  m_Name: Remote_DLL
   m_EditorClassIdentifier: 
-  m_GroupName: Remote_GameDll
+  m_GroupName: Remote_DLL
   m_Data:
     m_SerializedData: []
-  m_GUID: 23377f0eb4cb04147959eac88b4366b0
+  m_GUID: b58d85fdf43f64be3bce5e123aeacd13
   m_SerializeEntries:
   - m_GUID: 66e80f8497dc04ccdb25e5bba8adb9ac
     m_Address: Game.dll
@@ -26,5 +26,5 @@ MonoBehaviour:
   m_Settings: {fileID: 11400000, guid: 818d4a897d9db4617ac0dbf9f06490a2, type: 2}
   m_SchemaSet:
     m_Schemas:
-    - {fileID: 11400000, guid: f79235334dbbb4637a940174da1d1b19, type: 2}
-    - {fileID: 11400000, guid: 9bbbe5b6d98104aafb12116044650724, type: 2}
+    - {fileID: 11400000, guid: 9aae5ef57235b4b55840856e23e68292, type: 2}
+    - {fileID: 11400000, guid: 622938b1c0477446ebdc2335708c6adc, type: 2}

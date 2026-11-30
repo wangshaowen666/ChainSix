@@ -7,14 +7,15 @@
  */
 
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 public static class LaunchConfig
 {
-    // 热更程序集列表
-    public static readonly string[] HotfixDll = new string[] {"Game.dll"};
-    // 热更程序集入口程序集名
     public const string HotEntryDll = "Game";
+    public const string HotEntryAddress = HotEntryDll + ".dll";
+    public const string GlobalTablesLabel = "tables.global";
+    public static readonly IReadOnlyList<string> AotAssemblies = Array.AsReadOnly(new[] { "mscorlib.dll", "UniTask.dll" });
     // 热更入口类名
     public const string HotEntryClass = "GameLaunch";
     // 热更入口方法名

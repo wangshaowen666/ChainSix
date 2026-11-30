@@ -19,43 +19,63 @@ public partial class ToolBox : OdinEditorWindow
     [CustomValueDrawer("DrawLogFieldWithButtons")]
     public string logInfoTextField = "";
     
+    private GUIStyle _logTextAreaStyle;
+    private Vector2 _logScrollPosition;
+
     private string DrawLogFieldWithButtons(string value, GUIContent label)
     {
-        GUILayout.BeginHorizontal();
-        GUILayout.BeginVertical(GUILayout.Width(EditorGUIUtility.currentViewWidth - 100));
-        value = EditorGUILayout.TextArea(
-            value, 
-            GUILayout.Height(EditorGUIUtility.singleLineHeight * 6),
-            GUILayout.ExpandWidth(true)
-        );
-        GUILayout.EndVertical();
-        GUILayout.BeginVertical(GUILayout.Width(80));
-        
-        GUI.color = new Color(0f, 1f, 0f);
-        if (GUILayout.Button("清除", GUILayout.Height(25)))
+        const float buttonWidth = 80f;
+        const float buttonHeight = 25f;
+        const float gap = 4f;
+        var row = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight * 6f,
+            GUILayout.MinWidth(buttonWidth + gap + 1f), GUILayout.ExpandWidth(true));
+        var clearRect = new Rect(row.xMax - buttonWidth, row.y, buttonWidth, buttonHeight);
+        var testRect = new Rect(clearRect.x, clearRect.yMax + gap, buttonWidth, buttonHeight);
+        var logRect = new Rect(row.x, row.y, Mathf.Max(1f, clearRect.x - gap - row.x), row.height);
+
+        // 固定按钮栏的位置，避免文本的最小布局宽度挤走按钮。
+        _logTextAreaStyle ??= new GUIStyle(EditorStyles.textArea) { wordWrap = true };
+        var content = new GUIContent(value);
+        float textWidth = logRect.width;
+        float textHeight = _logTextAreaStyle.CalcHeight(content, textWidth);
+        if (textHeight > logRect.height)
+        {
+            var scrollBar = GUI.skin.verticalScrollbar;
+            textWidth = Mathf.Max(1f, textWidth - scrollBar.fixedWidth - scrollBar.margin.left);
+            textHeight = _logTextAreaStyle.CalcHeight(content, textWidth);
+        }
+
+        var textRect = new Rect(0f, 0f, textWidth, Mathf.Max(logRect.height, textHeight));
+        _logScrollPosition = GUI.BeginScrollView(logRect, _logScrollPosition, textRect);
+        value = EditorGUI.TextArea(textRect, value, _logTextAreaStyle);
+        GUI.EndScrollView();
+
+        var previousColor = GUI.color;
+        GUI.color = Color.green;
+        bool clear = GUI.Button(clearRect, "清除");
+        GUI.color = previousColor;
+        if (clear)
         {
             value = "";
+            _logScrollPosition = Vector2.zero;
         }
-        GUI.color = Color.white;
-        
-        if (GUILayout.Button("测试", GUILayout.Height(25)))
+
+        if (GUI.Button(testRect, "测试"))
         {
             value = Test();
+            _logScrollPosition = Vector2.zero;
         }
-        
-        GUILayout.EndVertical();
-        GUILayout.EndHorizontal();
-        
+
         return value;
     }
-    
+
     [InlineEditor]
     [Title("路径配置")]
     [HideLabel]
     public EditorPathConfig editorPathConfig;
 
     [InlineEditor]
-    [Title("热更分组配置")]
+    [Title("资源分组")]
     [HideLabel]
     public ResGroupRuleConfig resGroupRuleConfig;
     

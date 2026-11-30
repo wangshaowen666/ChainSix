@@ -36,15 +36,14 @@ public class UIGroup
         panel.OnRecycle();
     }
 
-    public void RemoveAll()
+    public void RemoveAll(Action<UIPanelBase> release)
     {
-        var pool = CoreMgr.ObjectPool.GetPool<UIPanelBase>();
         var panelNode = _uiPanels.First;
         while (panelNode != null)
         {
             var panel = panelNode.Value;
             panel.OnRecycle();
-            pool.PutObj(panel.PnlId.ToString(), panel);
+            release(panel);
             
             panelNode = panelNode.Next;
         }

@@ -54,6 +54,7 @@ public partial class SixLineLogic
     private readonly XRng _rng;
     private readonly byte[] _elim;
     private readonly bool[] _patternCells;
+    private readonly SpecialPattern[] _specialPatterns;
     private readonly byte[] _visited;
     private readonly int[] _stack;
     private readonly int[] _cluster;
@@ -101,6 +102,7 @@ public partial class SixLineLogic
                 _colOf[idx] = c;
             }
 
+        _specialPatterns = BuildSpecialPatterns();
         var playerCount = IsEndless ? 1 : PlayerCount;
         for (int i = 0; i < playerCount; i++)
         {

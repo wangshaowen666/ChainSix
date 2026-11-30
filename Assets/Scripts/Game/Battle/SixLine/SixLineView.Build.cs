@@ -69,13 +69,9 @@ public partial class SixLineView
         bv.Danger.transform.localPosition = new Vector3(w * .5f, h - dh * .5f);
         bv.Danger.color = DangerColor(false);
 
-        var landing = BoardRect(bv.Root, "LandingOutline");
-        bv.LandingOutline = landing.gameObject;
-        bv.LandingRings = new Image[3];
-        for (int i = 0; i < bv.LandingRings.Length; i++)
-            bv.LandingRings[i] = MakeImage(landing, $"Ring_{i}", cell * .96f, cell * .96f,
-                _art.Ghost != null ? _art.Ghost : SixLineArt.PlainCircle());
-        bv.LandingOutline.SetActive(false);
+        bv.SpecialHintsRoot = BoardRect(bv.Root, "SpecialHints");
+        bv.SpecialHintColors = new int[_logic.TotalCells];
+        bv.SpecialHintsRoot.gameObject.SetActive(false);
 
         for (int i = 0; i < _logic.TotalCells + 3; i++)
         {
@@ -103,7 +99,7 @@ public partial class SixLineView
     private void SetPieceArt(CircleAnim circle)
     {
         var sprite = _art.Piece(circle.Color);
-        circle.Image.sprite = sprite != null ? sprite : SixLineArt.PlainCircle();
+        circle.Image.sprite = sprite != null ? sprite : SixLineHud.PlainCircle();
         circle.Image.color = sprite != null ? Color.white : PieceColor(circle.Color);
     }
 

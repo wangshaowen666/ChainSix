@@ -15,35 +15,39 @@ MonoBehaviour:
   m_GroupName: Remote_DataTable
   m_Data:
     m_SerializedData: []
-  m_GUID: aee6748bdaf0f45689b38b17ebd9ef53
+  m_GUID: 1fc141f1f29bf4b518b895c94a253c83
   m_SerializeEntries:
   - m_GUID: 33e981980e69946479d41bf3078a38f7
     m_Address: tbsixlinefallspeed
     m_ReadOnly: 0
     m_SerializedLabels:
-    - datatable
+    - tables.global
+    - tables.sixline
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 9fb9649949519468597da1aef9492f34
     m_Address: tbsixlinerule
     m_ReadOnly: 0
     m_SerializedLabels:
-    - datatable
+    - tables.global
+    - tables.sixline
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: d240543ca36204f6d96e729e81c94e1f
     m_Address: tbentity
     m_ReadOnly: 0
     m_SerializedLabels:
-    - datatable
+    - tables.global
+    - tables.sixline
     FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: d651fd45767c54f6c881aae3cdbece5d
     m_Address: tbuipanel
     m_ReadOnly: 0
     m_SerializedLabels:
-    - datatable
+    - tables.global
+    - tables.sixline
     FlaggedDuringContentUpdateRestriction: 0
   m_ReadOnly: 0
   m_Settings: {fileID: 11400000, guid: 818d4a897d9db4617ac0dbf9f06490a2, type: 2}
   m_SchemaSet:
     m_Schemas:
-    - {fileID: 11400000, guid: 2df12211109d24572b181249b4224568, type: 2}
-    - {fileID: 11400000, guid: 5f5468dd3dc35433f8d2a18ffdd7056d, type: 2}
+    - {fileID: 11400000, guid: 1077b2b9ca4d14cf38c1811e297c3ab5, type: 2}
+    - {fileID: 11400000, guid: 18e522e96d4ac471b898e387789ee1b4, type: 2}

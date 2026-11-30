@@ -20,6 +20,7 @@ internal static class ResBundleRelease
     [Serializable]
     private class BaselineLayout
     {
+        public string version;
         public GroupLayout[] groups;
     }
 
@@ -35,6 +36,8 @@ internal static class ResBundleRelease
         public string loadPathVariable;
     }
 
+    internal const string LayoutVersion = "module-layout-5";
+
     private const string StateFileName = "addressables_content_state.bin";
     private const string LayoutFileName = "group-layout.json";
 
@@ -42,13 +45,12 @@ internal static class ResBundleRelease
     {
         return Path.GetFullPath(Path.Combine("Builds", "AddressablesBaselines",
             EditorUserBuildSettings.activeBuildTarget.ToString(), settings.activeProfileId,
-            SafeFileName(PlayerSettings.bundleVersion), StateFileName));
+            SafeFileName(settings.PlayerBuildVersion), StateFileName));
     }
 
     public static (string path, AddressablesContentState state) LoadBaseline(AddressableAssetSettings settings)
     {
-        string archivedPath = GetBaselinePath(settings);
-        string path = File.Exists(archivedPath) ? archivedPath : ContentUpdateScript.GetContentStateDataPath(false, settings);
+        string path = GetBaselinePath(settings);
         var state = ReadState(path, settings);
         if (state.playerVersion != settings.PlayerBuildVersion && !string.IsNullOrEmpty(settings.OverridePlayerVersion))
             throw new InvalidOperationException($"热更基线 Catalog 版本不匹配: {state.playerVersion} / {settings.PlayerBuildVersion}");
@@ -69,11 +71,9 @@ internal static class ResBundleRelease
     public static void ValidateLayout(AddressableAssetSettings settings, string baselinePath)
     {
         string path = Path.Combine(Path.GetDirectoryName(baselinePath), LayoutFileName);
-        if (!File.Exists(path))
-            return;
-
+        RequireFile(path);
         var baseline = JsonUtility.FromJson<BaselineLayout>(File.ReadAllText(path));
-        if (baseline?.groups == null)
+        if (baseline?.groups == null || baseline.version != LayoutVersion)
             throw new InvalidDataException($"无效的分包基线: {path}");
         var current = CaptureLayout(settings, true).groups.ToDictionary(group => group.guid);
         foreach (var group in baseline.groups)
@@ -126,7 +126,7 @@ internal static class ResBundleRelease
                 loadPathVariable = schema.LoadPath.GetName(settings)
             });
         }
-        return new BaselineLayout { groups = groups.OrderBy(group => group.name, StringComparer.Ordinal).ToArray() };
+        return new BaselineLayout { version = LayoutVersion, groups = groups.OrderBy(group => group.name, StringComparer.Ordinal).ToArray() };
     }
 
     public static void Publish(AddressableAssetSettings settings, AddressablesPlayerBuildResult result, string playerVersion, string remotePath)
@@ -177,6 +177,10 @@ internal static class ResBundleRelease
 
         foreach (var bundle in bundles)
             CopyAtomically(bundle.source, bundle.target);
+        var catalogHash = SafeFileName(File.ReadAllText(hash).Trim());
+        var release = Path.GetFullPath(Path.Combine("Builds", "AddressablesReleases",
+            EditorUserBuildSettings.activeBuildTarget.ToString(), profile, SafeFileName(playerVersion), catalogHash));
+        CommitFilePair(catalog, Path.Combine(release, catalogRelative), hash, Path.Combine(release, hashRelative));
         CommitFilePair(catalog, Path.Combine(destination, catalogRelative), hash, Path.Combine(destination, hashRelative));
     }
 

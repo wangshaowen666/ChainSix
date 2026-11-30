@@ -1,22 +1,32 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using UnityEngine.U2D;
 using Object = UnityEngine.Object;
 
 /// <summary>六连珠的竖屏布局、对局状态及触控入口。</summary>
 public sealed class SixLineHud
 {
+    internal const string AtlasAddress = "BattlePanelAtlas";
+    public const string BackgroundAddress = "SlStar_Background";
+
     private static readonly Color CardColor = new Color(.15f, .18f, .24f);
     private static readonly Color ButtonColor = new Color(.20f, .26f, .35f);
     private static readonly Color Gold = new Color(1f, .84f, .47f);
+    private static Sprite s_plainCircle;
+
     private readonly RectTransform _layer;
     private readonly RectTransform _safeArea;
+    private readonly Image _background;
     private RectTransform _root;
     private readonly TMP_FontAsset _font;
-    private readonly SixLineArt _art;
+    private readonly SpriteResources _art;
     private readonly SlTouchInput _input;
     private readonly TMP_Text _status;
     private readonly TMP_Text _endlessStats;
@@ -39,20 +49,15 @@ public sealed class SixLineHud
     public RectTransform MainBoardSlot { get; }
     public RectTransform OpponentBoardSlot { get; }
 
-    public SixLineHud(Transform parent, TMP_FontAsset font, SixLineArt art, bool endless, SlTouchInput input, Action restart, Action exit)
+    internal SixLineHud(Transform parent, TMP_FontAsset font, SpriteResources art, bool endless, SlTouchInput input, Action restart, Action exit)
     {
         _art = art;
         _font = font != null ? font : TMP_Settings.defaultFontAsset;
         _input = input;
         _layer = Rect(parent, "SixLineLayer", Vector2.zero, Vector2.one);
-        if (_art.Background != null)
-        {
-            var background = Rect(_layer, "StarBackground", Vector2.zero, Vector2.one);
-            Background(background, Color.white, _art.Background);
-            var fitter = background.gameObject.AddComponent<AspectRatioFitter>();
-            fitter.aspectRatio = _art.Background.rect.width / _art.Background.rect.height;
-            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
-        }
+        var background = Rect(_layer, "StarBackground", Vector2.zero, Vector2.one);
+        Background(background, new Color(.08f, .11f, .19f));
+        _background = background.GetComponent<Image>();
         _safeArea = Rect(_layer, "SixLineSafeArea", Vector2.zero, Vector2.one);
         _safeArea.gameObject.AddComponent<SafeArea>().AvoidWeChatCapsule();
         var center = new Vector2(.5f, .5f);
@@ -145,7 +150,7 @@ public sealed class SixLineHud
         {
             var color = player.PreviewColors[i];
             var sprite = _art.Piece(color);
-            _preview[i].sprite = sprite != null ? sprite : SixLineArt.PlainCircle();
+            _preview[i].sprite = sprite != null ? sprite : PlainCircle();
             _preview[i].color = sprite != null ? Color.white : SixLineView.PieceColor(color);
         }
 
@@ -220,6 +225,17 @@ public sealed class SixLineHud
             _chainTimes[i] = Mathf.Max(0f, _chainTimes[i] - dt);
             _chainTexts[i].color = new Color(Gold.r, Gold.g, Gold.b, Mathf.Clamp01(_chainTimes[i] / .25f));
         }
+    }
+
+    public void SetBackground(Sprite sprite)
+    {
+        if (_root == null || sprite == null)
+            return;
+        _background.sprite = sprite;
+        _background.color = Color.white;
+        var fitter = _background.GetComponent<AspectRatioFitter>() ?? _background.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectRatio = sprite.rect.width / sprite.rect.height;
+        fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
     }
 
     public void Dispose()
@@ -367,5 +383,143 @@ public sealed class SixLineHud
         var entry = new EventTrigger.Entry { eventID = type };
         entry.callback.AddListener(data => action(data));
         trigger.triggers.Add(entry);
+    }
+
+    internal static Sprite PlainCircle()
+    {
+        if (s_plainCircle != null)
+            return s_plainCircle;
+        const int size = 64;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "SixLinePlainCircle",
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                var dx = x + .5f - size * .5f;
+                var dy = y + .5f - size * .5f;
+                var alpha = Mathf.Clamp01(size * .5f - Mathf.Sqrt(dx * dx + dy * dy));
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply(false, true);
+        s_plainCircle = Sprite.Create(texture, new UnityEngine.Rect(0, 0, size, size), new Vector2(.5f, .5f),
+            100f, 0, SpriteMeshType.FullRect);
+        s_plainCircle.name = "SixLinePlainCircle";
+        return s_plainCircle;
+    }
+
+    internal sealed class SpriteResources : IDisposable
+    {
+        private readonly List<Sprite> _atlasSprites = new List<Sprite>();
+        private bool _ownsAtlas;
+        private bool _ownsBackground;
+        private bool _disposed;
+
+        public Sprite Background { get; private set; }
+        public Sprite BoardFrame { get; private set; }
+        public Sprite OpponentFrame { get; private set; }
+        public Sprite PreviewCard { get; private set; }
+        public Sprite Slot { get; private set; }
+        public Sprite Ghost { get; private set; }
+        public Sprite Danger { get; private set; }
+        private Sprite[] Pieces { get; set; }
+        private Sprite[] ControlIcons { get; set; }
+        public Sprite ExitIcon { get; private set; }
+        public Sprite RestartIcon { get; private set; }
+        public Sprite MoveButton { get; private set; }
+        public Sprite MoveButtonPressed { get; private set; }
+        public Sprite DropButton { get; private set; }
+        public Sprite DropButtonPressed { get; private set; }
+        public Sprite RotateButton { get; private set; }
+        public Sprite RotateButtonPressed { get; private set; }
+
+        public static async UniTask<SpriteResources> LoadAsync()
+        {
+            var atlas = await CoreMgr.Res.LoadAsync<SpriteAtlas>(AtlasAddress);
+            var art = new SpriteResources { _ownsAtlas = atlas != null };
+            try
+            {
+                if (atlas != null)
+                    art.AssignAtlasSprites(atlas);
+                return art;
+            }
+            catch
+            {
+                art.Dispose();
+                throw;
+            }
+        }
+
+        public async UniTask<Sprite> LoadBackgroundAsync()
+        {
+            if (_disposed || !Addressables.ResourceLocators.Any(locator => locator.Locate(BackgroundAddress, null, out _)))
+                return null;
+            var sprite = await CoreMgr.Res.LoadAsync<Sprite>(BackgroundAddress);
+            if (sprite == null)
+                return null;
+            if (_disposed)
+            {
+                CoreMgr.Res.Unload(BackgroundAddress);
+                return null;
+            }
+            _ownsBackground = true;
+            return Background = sprite;
+        }
+
+        private void AssignAtlasSprites(SpriteAtlas atlas)
+        {
+            Sprite Get(string name)
+            {
+                var sprite = atlas.GetSprite("SlStar_" + name);
+                if (sprite == null)
+                    Log.Warning("战斗图集缺少 Sprite:", name);
+                else
+                    _atlasSprites.Add(sprite);
+                return sprite;
+            }
+
+            BoardFrame = Get("BoardFrame");
+            OpponentFrame = Get("OpponentFrame");
+            PreviewCard = Get("PreviewCard");
+            Slot = Get("Slot");
+            Ghost = Get("Ghost");
+            Danger = Get("Danger");
+            Pieces = new[] { Get("PieceRed"), Get("PieceYellow"), Get("PieceBlue"), Get("PieceGreen"), Get("PiecePurple") };
+            ControlIcons = new[] { Get("IconLeft"), Get("IconRight"), Get("IconDrop"), Get("IconRotateCCW"), Get("IconRotateCW") };
+            ExitIcon = Get("IconExit");
+            RestartIcon = Get("IconRestart");
+            MoveButton = Get("Button");
+            MoveButtonPressed = Get("ButtonPressed");
+            DropButton = Get("ButtonAccent");
+            DropButtonPressed = Get("ButtonAccentPressed");
+            RotateButton = Get("ButtonRotate");
+            RotateButtonPressed = Get("ButtonRotatePressed");
+        }
+
+        public void Dispose()
+        {
+            _disposed = true;
+            foreach (var sprite in _atlasSprites)
+                Object.Destroy(sprite);
+            _atlasSprites.Clear();
+            if (_ownsAtlas)
+            {
+                CoreMgr.Res.Unload(AtlasAddress);
+                _ownsAtlas = false;
+            }
+            if (_ownsBackground)
+            {
+                CoreMgr.Res.Unload(BackgroundAddress);
+                _ownsBackground = false;
+            }
+        }
+
+        public Sprite Piece(int color) => Pieces != null && color > 0 && color <= Pieces.Length ? Pieces[color - 1] : null;
+        public Sprite ControlIcon(int column) => ControlIcons != null && column >= 0 && column < ControlIcons.Length ? ControlIcons[column] : null;
     }
 }

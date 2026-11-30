@@ -6,16 +6,16 @@
 | --- | --- | --- |
 | 面板固定图片、状态图只有少量几张 | 放在 `UI/<面板>/Sprites`，在 Prefab 序列化引用。数量上来后按同屏使用情况打面板图集 | 面板 Prefab 仍用原来的文件名地址 |
 | 面板运行时按 ID 换大量图片 | 把同屏且更新节奏接近的图片打进图集，用 `图集地址 + Sprite 名` 定位 | 目录规则收集 SpriteAtlas，对应图片放进图集的 `Objects for Packing` |
-| 公共按钮、九宫格底板、小型通用控件 | 放在 `UI/Common`，跨面板反复使用的图片打 `CommonControlsAtlas` | 共享图集本身成为 `Remote_Common` 的条目 |
+| 公共按钮、九宫格底板、小型通用控件 | 放在 `UI/Common`，跨面板反复使用的图片打 `CommonControlsAtlas` | 共享图集本身成为 `Common` 的条目 |
 | 背包、奖励、商店共用的道具图标，或内置头像 | 放在 `UIIcons`，按同屏组合、使用频率和更新批次分图集 | 目录规则收集图集，业务侧用道具或头像 ID 查图 |
-| 大背景、独立立绘、低频且按个访问的高清图 | 放在独立图片目录，需要运行时按地址加载的文件统一收集 | 为该目录配置图片扩展名和相对路径地址。包边界按加载情况选小组或 `PackSeparately` |
+| 大背景、独立立绘、低频且按个访问的高清图 | 放在独立图片目录，需要运行时按地址加载的文件统一收集 | 通过目录规则收录。文件名去掉最后一层扩展名就是地址，包边界按目录划分 |
 | 用户上传头像、在线图片 | 以 URL 按需请求，按显示尺寸约束解码和缓存 | 使用独立的网络图片缓存，按界面生命周期释放显示引用 |
 
-单资源例外适合旧地址兼容、个别跨组或撤销条目。连续增加一批同类资源时，优先补一条目录规则。只有 Prefab 引用的源图，本身可作为依赖进入构建。跨 Bundle 共用图集时，显式收集图集有助于固定图集资产所在的包。以实际 Build Layout 确认贴图的位置和重复情况。 [Addressables SpriteAtlas 打包规则](https://docs.unity3d.com/Packages/com.unity.addressables@1.22/manual/AddressablesAndSpriteAtlases.html)
+需要给一批同类资源指定收录方式时，添加目录规则。只有 Prefab 引用的源图，本身可作为依赖进入构建。跨 Bundle 共用图集时，显式收集图集有助于固定图集资产所在的包。以实际 Build Layout 确认贴图的位置和重复情况。 [Addressables SpriteAtlas 打包规则](https://docs.unity3d.com/Packages/com.unity.addressables@1.22/manual/AddressablesAndSpriteAtlases.html)
 
 ## 在 ToolBox 里怎么配置
 
-现有 UI 规则从 `Assets/Res/UI` 收集 `.prefab`，直接子文件夹生成 `Remote_<文件夹名>`。第一次引入面板图集或 Common 图集时，把这条规则的扩展名改为 `.prefab,.spriteatlas,.spriteatlasv2`，地址规则继续选 `FileName`。以后新增面板和图集直接按目录放置。 [当前分组配置](../../Assets/Res/Config/ResGroupRuleConfig.asset)
+UI 规则递归收录各面板目录，默认生成 `Remote_<面板名>` 组。已收集的图集会带入其图片，同步会自动撤销这些图片的独立地址。「分析重复依赖」会检查图集成员的独立入口和最近一次 Build Layout 中的同包源纹理。新增 UI 时，把 Prefab 和图集放入面板目录，`TbUIPanel.Name` 填 Prefab 文件名。 [当前分组配置](../../Assets/Res/Config/ResGroupRuleConfig.asset)
 
 | 资产路径示例（相对项目根目录） | 组 | Addressables 地址 |
 | --- | --- | --- |
@@ -28,12 +28,16 @@
 
 图标库需要单独分包时，在建好 `Assets/Res/UIIcons` 后添加下面这条目录规则。只有出现独立动态图片需求时再添加表中的第二条。
 
-| 资源目录 | 子文件夹即组名 | 组名前缀 | 仅限扩展名 | 地址规则 |
-| --- | --- | --- | --- | --- |
-| `Assets/Res/UIIcons` | 开启 | `Remote_UIIcons_` | `.spriteatlas,.spriteatlasv2` | `RelativeToResRoot` |
-| `Assets/Res/UIImages` | 开启 | `Remote_UIImages_` | `.png,.jpg,.jpeg` | `RelativeToResRoot` |
+| 资源目录 | 按子目录拆组 | 交付位置 |
+| --- | --- | --- |
+| `Assets/Res/UIIcons` | 开启 | Remote |
+| `Assets/Res/UIImages` | 开启 | Remote |
 
-例如 `Assets/Res/UIIcons/Items/ItemsCoreAtlas.spriteatlasv2` 进入 `Remote_UIIcons_Items`，地址为 `UIIcons/Items/ItemsCoreAtlas`。同一组里有多张图集时，默认 `PackTogether` 会一起下载该组的资源。有独立加载或更新需求时，可以给 `Remote_UIIcons_` 或某个精确组设置 `PackSeparately`，让每张显式图集各成一包。配置后执行「预览分组差异」→「同步资源分组」。改动已发布组的物理分包策略时，按全量发布基线流程交付。 [资源分组与发布](资源分组与发布.md)
+例如 `Assets/Res/UIIcons/Items/ItemsCoreAtlas.spriteatlasv2` 进入 `Remote_Items`，地址为 `ItemsCoreAtlas`。子目录名应与其他组区分开。配置后执行「预览分组差异」→「同步资源分组」。 [资源分组与发布](资源分组与发布.md)
+
+## BattlePanel 的独立图片资源
+
+战斗小图放进 `BattlePanel/Sprites`，由 `BattlePanelAtlas` 自动收录。BattlePanel 的 Prefab、图集和 `Backgrounds` 下的图片共用 `BattlePanel` 的 Bundle。背景通过文件名 `SlStar_Background` 按需读取。已有图按 Sprite 名替换，退出对局时释放 HUD、图集和背景持有的引用。 [战斗图片加载](../../Assets/Scripts/Game/Battle/SixLine/SixLineHud.cs)
 
 ## 动态换图的加载和释放
 

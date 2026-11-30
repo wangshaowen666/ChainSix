@@ -12,7 +12,7 @@
 | `DataTables/luban.conf` | Luban 主配置 |
 | `DataTables/gen.sh`、`gen.bat` | 导表脚本 |
 | `Assets/Scripts/Game/DataTable/Gen/` | 自动生成 C#（禁止手改） |
-| `Assets/Res/LubanData/Bin/*.bytes` | 运行时二进制数据 |
+| `Assets/Res/LubanData/Bin/` | 运行时二进制数据。已有表沿用目录。新增表默认平铺，已有分批目录时写入 `Global` |
 | `Assets/Res/LubanData/Json/*.json` | 文本导出（供人/AI 阅读） |
 
 ## AI 读表：无需安装任何工具

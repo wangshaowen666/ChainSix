@@ -22,12 +22,6 @@ public class BattlePanel : UIPanelBase
 {
     [SerializeField] private TMP_FontAsset _font; // MiSans-Bold SDF（prefab 上拖引用，对齐 LevelUpPanel）
 
-    [SerializeField] private SixLineArt _sixLineArt = new SixLineArt();
-
-    public SixLineArt SixLineArt => _sixLineArt;
-
-    private SixLineHud _sixLineHud;
-
     // ---- VS HUD 元素（EnsureHud 一次构建，面板池化常驻；TD 模式不构建）----
     private RectTransform _hudRoot;    // VSHud 根（跨模式切换时显隐，防 TD 模式残留 VS HUD）
     private RectTransform _hpFill; // 血条前景（锚点宽度 = 血量比例，零 sprite 依赖）
@@ -61,23 +55,21 @@ public class BattlePanel : UIPanelBase
 
     public override void OnRecycle()
     {
-        _sixLineHud?.Dispose();
-        _sixLineHud = null;
+        if (GameMgr.Battle.CurrentBattleView is SixLineView sixLine)
+            sixLine.DetachHud(this);
         GameMgr.Battle.ClearJoystick();
         base.OnRecycle();
     }
 
-    public SixLineHud CreateSixLineHud(bool endless, SlTouchInput input, System.Action restart, System.Action exit)
+    internal SixLineHud CreateSixLineHud(SixLineHud.SpriteResources art, bool endless, SlTouchInput input, System.Action restart, System.Action exit)
     {
-        _sixLineHud?.Dispose();
         if (_hudRoot != null)
             _hudRoot.gameObject.SetActive(false);
         var joystick = GetComponentInChildren<GameJoystick>(true);
         if (joystick != null)
             joystick.gameObject.SetActive(false);
         GameMgr.Battle.ClearJoystick();
-        _sixLineHud = new SixLineHud(transform, _font, _sixLineArt, endless, input, restart, exit);
-        return _sixLineHud;
+        return new SixLineHud(transform, _font, art, endless, input, restart, exit);
     }
 
     /// <summary>

@@ -9,6 +9,9 @@
 [Ss]erverData/
 [Mm]emoryCaptures/
 HybridCLRData/
+Assets/Resources/Bootstrap/Aot/
+Assets/Resources/Bootstrap/Aot.meta
+Assets/Resources/Bootstrap.meta
 Assets/HybridCLRGenerate
 WGame_BurstDebugInformation_DoNotShip/
 

@@ -14,6 +14,11 @@ class Program
         while (dir != null && !File.Exists(Path.Combine(dir.FullName, "DataTables", "gen.sh"))) dir = dir.Parent;
         return dir?.FullName ?? throw new Exception("请在项目目录运行测试");
     }
+    static ByteBuf LoadSixLineTable(string name)
+    {
+        string path = Path.Combine(ProjectRoot, "Assets/Res/LubanData/Bin/SixLine", name + ".bytes");
+        return new ByteBuf(File.ReadAllBytes(path));
+    }
     static DSixLineRule Rules(params (int index, int value)[] changes)
     {
         var v = new[] { 1,12,10,2,5,6,10,250,80,1000,3,5,2 };
@@ -28,7 +33,7 @@ class Program
     static void Main()
     {
         Test("Luban binary + configured geometry",()=>{
-            var tables=new Tables(n=>new ByteBuf(File.ReadAllBytes(Path.Combine(ProjectRoot,"Assets/Res/LubanData/Bin",n+".bytes"))));
+            var tables=new Tables(LoadSixLineTable);
             var l=new SixLineLogic(1,tables.TbSixLineRule.Get(1));Assert(l.TotalCells==114,"default board");
             foreach(var size in new[]{(6,6),(13,11),(32,20)}) {
                 l=new SixLineLogic(1,Rules((1,size.Item1),(2,size.Item2)));
@@ -40,7 +45,7 @@ class Program
         });
         Test("reference rules and honeycomb contact metric", () =>
         {
-            var tables = new Tables(n => new ByteBuf(File.ReadAllBytes(Path.Combine(ProjectRoot, "Assets/Res/LubanData/Bin", n + ".bytes"))));
+            var tables = new Tables(LoadSixLineTable);
             var logic = new SixLineLogic(1, tables.TbSixLineRule.Get(1));
             Assert(logic.Rows == 12 && logic.Columns == 10 && logic.ClearCount == 6 && logic.ColorMax == 5, "reference rules changed");
             Assert(logic.GraceFrames == 4, "reference landing grace changed");
@@ -54,7 +59,7 @@ class Program
         });
         Test("configured fall speed advances by time since match start", () =>
         {
-            var tables = new Tables(n => new ByteBuf(File.ReadAllBytes(Path.Combine(ProjectRoot, "Assets/Res/LubanData/Bin", n + ".bytes"))));
+            var tables = new Tables(LoadSixLineTable);
             var stages = tables.TbSixLineFallSpeed.DataList;
             var logic = new SixLineLogic(1, tables.TbSixLineRule.Get(1), stages);
             const int firstFrame = 5000;
@@ -479,46 +484,83 @@ class Program
             Assert(b.Kind == SlVisualKind.Fall && b.PieceId == leftBall && b.FromX == a.ToX && b.FromY == a.ToY
                 && b.ToX == b.FromX && b.ToY < b.FromY, "second leg must drop without cutting the corner");
         });
-        Test("landing outline predicts the same cells as lock", () =>
+        Test("special hints mark one or two empty cells in each six-ball shape", () =>
         {
-            foreach (int rotation in new[] { 0, 1 })
+            var shapes = new[]
             {
-                var logic = New();
-                var player = logic.Players[0];
-                player.Board.Set(0, 2, 1);
-                player.Tri.Rotation = rotation;
-                player.Tri.X = Fix.FromDouble(4.25);
-                var initialHash = logic.StateHash();
-                Assert(logic.TryGetLanding(player, out var row, out var slot), "valid landing missing from outline");
-                Assert(logic.StateHash() == initialHash, "preview mutated the simulation");
-                var preview = new HashSet<int>();
-                for (int i = 0; i < 3; i++)
-                {
-                    SixLineLogic.GetLandingCell(rotation, row, slot, i, out var cellRow, out var cellCol, out _);
-                    preview.Add(logic.RowStart(cellRow) + cellCol);
-                }
-                var fastDrop = new[] { new SlInput { PlayerIndex = 0, OpType = SlOp.FastDrop } };
-                for (int frame = 1; frame <= 20 && !player.LockedThisFrame; frame++)
-                    logic.Tick(frame, fastDrop);
-                Assert(player.LockedThisFrame && !player.Overflow, "projected placement did not lock");
-                var actual = new HashSet<int>();
-                for (int i = 0; i < player.VisualEventCount; i++)
-                {
-                    var visual = player.VisualEvents[i];
-                    if (visual.Kind != SlVisualKind.Place && visual.Kind != SlVisualKind.Fall)
-                        continue;
-                    if (Array.IndexOf(player.Tri.PieceIds, visual.PieceId) < 0)
-                        continue;
-                    // 只取首次入板轨迹的终点，后继滚落属于棋盘沉降。
-                    if (visual.StartFrame >= SixLineLogic.SnapFrames && visual.Kind != SlVisualKind.Place
-                        && visual.FromY.AsFloat - visual.ToY.AsFloat > SixLineLogic.RowPitch.AsFloat)
-                        continue;
-                    var cellRow = (int)Math.Round((visual.ToY.AsFloat - .5f) / SixLineLogic.RowPitch.AsFloat);
-                    var cellCol = (int)Math.Round(visual.ToX.AsFloat - (SixLineLogic.RowIsWide(cellRow) ? .5f : 1f));
-                    actual.Add(logic.RowStart(cellRow) + cellCol);
-                }
-                Assert(preview.IsSubsetOf(actual), "outline does not match initial placement");
+                new[] { (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6) },
+                new[] { (0, 2), (1, 2), (2, 3), (3, 3), (4, 4), (5, 4) },
+                new[] { (0, 6), (1, 5), (2, 5), (3, 4), (4, 4), (5, 3) },
+                new[] { (0, 2), (0, 3), (0, 4), (1, 2), (1, 3), (2, 3) },
+                new[] { (3, 1), (3, 2), (3, 3), (2, 2), (2, 3), (1, 3) },
+                new[] { (0, 2), (0, 3), (1, 1), (1, 3), (2, 2), (2, 3) },
+            };
+            var logic = New();
+            var player = logic.Players[0];
+            var board = player.Board;
+            var hints = new int[logic.TotalCells];
+            const int color = 4;
+            const int colorBit = 1 << (color - 1);
+            foreach (var shape in shapes)
+            {
+                Array.Clear(board.Cells);
+                foreach (var (row, col) in shape)
+                    board.Set(row, col, color);
+                var first = shape[1];
+                var second = shape[4];
+                var firstIndex = logic.RowStart(first.Item1) + first.Item2;
+                var secondIndex = logic.RowStart(second.Item1) + second.Item2;
+                board.Cells[firstIndex] = board.Cells[secondIndex] = 0;
+                var state = logic.StateHash();
+                logic.GetSpecialHints(board.Cells, hints);
+                Assert(hints[firstIndex] == colorBit && hints[secondIndex] == colorBit,
+                    $"missing hint on a four-ball shape starting at {shape[0]} and ending at {shape[5]}");
+                Assert(logic.StateHash() == state, "hint scan changed the board");
+                var summary = new object[] { player, 0 };
+                Assert((int)Call(logic, "ScanSpecial", summary) == 0, "a partial shape triggered a clear");
+                board.Cells[firstIndex] = color;
+                logic.GetSpecialHints(board.Cells, hints);
+                Assert(hints[firstIndex] == 0 && hints[secondIndex] == colorBit, "five-ball shape must hint its one empty cell");
+                board.Cells[secondIndex] = color;
+                Assert((int)Call(logic, "ScanSpecial", summary) == colorBit, "hinted placement did not complete its shape");
+                logic.GetSpecialHints(board.Cells, hints);
+                Assert(hints[firstIndex] == 0 && hints[secondIndex] == 0, "an occupied cell still shows a hint");
             }
+        });
+        Test("special hints use only unblocked settled pieces and retain multiple colors", () =>
+        {
+            var logic = New();
+            var player = logic.Players[0];
+            var board = player.Board;
+            var hints = new int[logic.TotalCells];
+            Array.Fill(player.Tri.Colors, 1);
+            for (int col = 1; col <= 3; col++)
+                board.Set(0, col, 1);
+            logic.GetSpecialHints(board.Cells, hints);
+            Assert(Array.TrueForAll(hints, mask => mask == 0), "falling pieces contributed to a three-ball partial shape");
+            board.Set(0, 4, 1);
+            board.Set(0, 0, 2);
+            board.Set(0, 6, 2);
+            logic.GetSpecialHints(board.Cells, hints);
+            Assert(hints[5] == 0, "opposite colors should block the horizontal hints");
+
+            Array.Clear(board.Cells);
+            for (int col = 0; col < 5; col++)
+                board.Set(0, col, 1);
+            foreach (var (row, col) in new[] { (1, 5), (2, 6), (3, 6), (4, 7), (5, 7) })
+                board.Set(row, col, 2);
+            logic.GetSpecialHints(board.Cells, hints);
+            Assert(hints[5] == 3, "shared gap dropped a valid hint color");
+        });
+        Test("overlapping six-ball windows still count as a single line", () =>
+        {
+            var logic = New();
+            var player = logic.Players[0];
+            for (int col = 0; col < 8; col++)
+                player.Board.Set(0, col, 1);
+            var summary = new object[] { player, 0 };
+            Assert((int)Call(logic, "ScanSpecial", summary) == 1 && (int)summary[1] == 1,
+                "long line was counted once for each overlapping window");
         });
         Test("roll records a circular support path and crest contact", () =>
         {

@@ -1,0 +1,42 @@
+using System;
+using Luban;
+
+{{namespace_with_grace_begin __namespace}}
+public partial class {{__name}}
+{
+    private readonly Func<string, ByteBuf> _loader;
+
+    public {{__name}}(Func<string, ByteBuf> loader)
+    {
+        _loader = loader;
+    }
+
+    {{~for table in __tables ~}}
+    private {{table.full_name}} _{{format_property_name __code_style table.name}};
+    {{~if table.comment != '' ~}}
+    /// <summary>
+    /// {{escape_comment table.comment}}
+    /// </summary>
+    {{~end~}}
+    public {{table.full_name}} {{format_property_name __code_style table.name}} => _{{format_property_name __code_style table.name}} ?? Load{{format_property_name __code_style table.name}}();
+
+    private {{table.full_name}} Load{{format_property_name __code_style table.name}}()
+    {
+        var table = new {{table.full_name}}(_loader("{{table.output_data_file}}"));
+        // Store before resolving because two tables can reference each other.
+        _{{format_property_name __code_style table.name}} = table;
+        try
+        {
+            table.ResolveRef(this);
+            return table;
+        }
+        catch
+        {
+            _{{format_property_name __code_style table.name}} = null;
+            throw;
+        }
+    }
+    {{~end~}}
+}
+
+{{namespace_with_grace_end __namespace}}

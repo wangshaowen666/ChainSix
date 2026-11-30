@@ -14,42 +14,26 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   dirRules:
   - dir: Assets/Res/Dll
+    group: DLL
     subfolderAsGroup: 0
-    group: Remote_GameDll
-    groupNamePrefix: 
-    extensions: .bytes
-    addressMode: 0
+    delivery: 2
     labels: 
   - dir: Assets/Res/LubanData/Bin
+    group: DataTable
     subfolderAsGroup: 0
-    group: Remote_DataTable
-    groupNamePrefix: 
-    extensions: .bytes
-    addressMode: 0
-    labels: datatable
+    delivery: 2
+    labels: 
   - dir: Assets/Res/Scenes
+    group: Scene
     subfolderAsGroup: 0
-    group: Remote_Scene
-    groupNamePrefix: 
-    extensions: .scene
-    addressMode: 0
+    delivery: 2
     labels: 
   - dir: Assets/Res/UI
-    subfolderAsGroup: 1
     group: 
-    groupNamePrefix: Remote_
-    extensions: .prefab
-    addressMode: 0
+    subfolderAsGroup: 1
+    delivery: 2
     labels: 
-  exceptions: []
-  groupRules:
-  - name: Remote_Scene
-    matchPrefix: 0
-    bundleMode: 1
-    preventUpdates: 0
   ignorePaths:
   - Assets/Res/LubanData/Json
   - Assets/Res/Config
   - Assets/Res/Scenes/Launch.scene
-  unmanagedGroups:
-  - Built In Data

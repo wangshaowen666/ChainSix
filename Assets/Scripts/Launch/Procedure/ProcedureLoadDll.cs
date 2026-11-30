@@ -2,7 +2,7 @@
  * File: ProcedureLoadDll.cs
  * Author: Wsw
  * Feedback: 614270423@qq.com
- * Time: 2026/01/05 14:10:17 
+ * Time: 2026/01/05 14:10:17
  *--------------------------------------------------------------
  */
 
@@ -36,17 +36,8 @@ public class ProcedureLoadDll : ProcedureBase
         {
             // 补充AOT元数据：必须在加载热更程序集之前完成（官方要求的时序）。
             // 放在AOT侧执行——这里的 await handle 泛型实例化在AOT编译时已生成，不存在鸡生蛋问题
-            await ReplenishMeta();
-
-            // 这里单独实现的脚本加载没走资源管理系统，因为资源管理本身属于热更脚本
-            // 注意：微信小游戏(WebGL)下不能用 WaitForCompletion，JS桥回调无法在阻塞的主线程上执行，会永久卡死
-            Assembly hotEntryAss = null;
-            foreach (var dll in LaunchConfig.HotfixDll)
-            {
-                var ass = Assembly.Load(await LoadDllBytes(dll));
-                if (dll.StartsWith(LaunchConfig.HotEntryDll))
-                    hotEntryAss = ass;
-            }
+            ReplenishMeta();
+            var hotEntryAss = Assembly.Load(await LoadDllBytes(LaunchConfig.HotEntryAddress));
             StartHotUpdate(hotEntryAss);
         }
         catch (Exception e)
@@ -56,6 +47,7 @@ public class ProcedureLoadDll : ProcedureBase
             while (inner is TargetInvocationException && inner.InnerException != null)
                 inner = inner.InnerException;
             Log.Error("加载热更DLL出错:", inner.GetType().Name, inner.Message, "\n", inner.StackTrace);
+            _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel)?.SetTip("启动失败，请重新打开游戏", 0);
         }
     }
 
@@ -63,18 +55,20 @@ public class ProcedureLoadDll : ProcedureBase
     /// 补充AOT元数据（从热更代码挪到AOT侧：保证时序在热更程序集加载之前）
     /// 注意：数组 foreach 不需要泛型枚举器；await handle 模式在AOT侧实例化已存在
     /// </summary>
-    private async UniTask ReplenishMeta()
+    private static void ReplenishMeta()
     {
-        string[] aotDllList =
+        foreach (string assembly in LaunchConfig.AotAssemblies)
         {
-            "mscorlib.dll",
-            "UniTask.dll",
-        };
-
-        foreach (var aotDllName in aotDllList)
-        {
-            var asset = await CoreMgr.Res.LoadAsync<TextAsset>(aotDllName);
-            RuntimeApi.LoadMetadataForAOTAssembly(asset.bytes, HomologousImageMode.SuperSet);
+            var asset = Resources.Load<TextAsset>("Bootstrap/Aot/" + assembly);
+            if (asset == null)
+                throw new InvalidOperationException($"Player 缺少 AOT 元数据 {assembly}");
+            try
+            {
+                var status = RuntimeApi.LoadMetadataForAOTAssembly(asset.bytes, HomologousImageMode.SuperSet);
+                if ((int)status != 0)
+                    throw new InvalidOperationException($"AOT 元数据加载失败 {assembly}: {status}");
+            }
+            finally { Resources.UnloadAsset(asset); }
         }
     }
 #endif
@@ -99,9 +93,13 @@ public class ProcedureLoadDll : ProcedureBase
     private async UniTask<byte[]> LoadDllBytes(string key)
     {
         var handle = Addressables.LoadAssetAsync<TextAsset>(key);
-        await handle;
-        byte[] bytes = handle.Result.bytes;
-        Addressables.Release(handle);
-        return bytes;
+        try
+        {
+            await handle;
+            if (handle.Status != AsyncOperationStatus.Succeeded || handle.Result == null)
+                throw new InvalidOperationException($"热更程序集加载失败 {key}", handle.OperationException);
+            return handle.Result.bytes;
+        }
+        finally { Addressables.Release(handle); }
     }
 }

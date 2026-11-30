@@ -10,71 +10,66 @@ using System;
 using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEditor;
-using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEngine;
 
 public class ResGroupRuleConfig : ScriptableObject
 {
-    public enum AddressMode
+    public enum Delivery
     {
-        FileName,
-        RelativeToResRoot
+        Remote = 2,
+        Local = 1
     }
 
-    [Serializable]
+    [Serializable, InlineProperty, HideLabel]
     public class DirRule
     {
+        private const string RemotePrefix = "Remote_";
+        private const string LocalPrefix = "Local_";
+
         [LabelText("资源目录")]
         [FolderPath(RequireExistingPath = true)]
         public string dir;
-        [LabelText("子文件夹即组名")] public bool subfolderAsGroup;
-        [HideIf("subfolderAsGroup")]
-        [LabelText("默认入组")] public string group;
-        [ShowIf("subfolderAsGroup")]
-        [LabelText("组名前缀")] public string groupNamePrefix;
-        [LabelText("仅限扩展名(空=全部)")] public string extensions;
-        [LabelText("地址规则")] public AddressMode addressMode;
-        [LabelText("Label(逗号分隔)")] public string labels;
+        [HideIf(nameof(subfolderAsGroup))]
+        [LabelText("目标组")]
+        [Tooltip("填写组名，交付前缀自动生成。")]
+        public string group;
+        [LabelText("按子目录拆组")] public bool subfolderAsGroup;
+        [LabelText("交付位置")] public Delivery delivery = Delivery.Remote;
+        [LabelText("标签（逗号分隔）")]
+        [Tooltip("填写额外标签。Luban 表的运行时标签由同步自动生成。")]
+        public string labels;
+
+        // 旧配置中的 Auto 序列化为 0，按新的默认值交付。
+        public Delivery EffectiveDelivery => delivery == Delivery.Local ? Delivery.Local : Delivery.Remote;
+
+        public string GetGroupName(string child = null)
+        {
+            string name = (subfolderAsGroup ? child : group)?.Trim() ?? "";
+            if (name.StartsWith(RemotePrefix, StringComparison.OrdinalIgnoreCase))
+                name = name.Substring(RemotePrefix.Length);
+            else if (name.StartsWith(LocalPrefix, StringComparison.OrdinalIgnoreCase))
+                name = name.Substring(LocalPrefix.Length);
+
+            if (string.IsNullOrWhiteSpace(name))
+                return "";
+            string prefix = EffectiveDelivery == Delivery.Local ? LocalPrefix : RemotePrefix;
+            return prefix + name;
+        }
     }
 
-    [Serializable]
-    public class ExceptionRule
-    {
-        [LabelText("资源")] public UnityEngine.Object asset;
-        [LabelText("撤销可寻址条目")] public bool unmanage;
-        [LabelText("覆盖组(空=按目录规则)")] public string groupOverride;
-        [LabelText("覆盖地址(空=按目录规则)")] public string addressOverride;
-        [LabelText("覆盖Label(空=按目录规则)")] public string labelsOverride;
-    }
-
-    [Serializable]
-    public class GroupRule
-    {
-        [LabelText("组名或前缀")] public string name;
-        [LabelText("前缀匹配")] public bool matchPrefix;
-        [LabelText("Bundle 分包模式")] public BundledAssetGroupSchema.BundlePackingMode bundleMode;
-        [LabelText("Prevent Updates")] public bool preventUpdates;
-    }
-
-    [LabelText("资源收集规则(按列表顺序匹配)")]
-    [ListDrawerSettings(DraggableItems = true, ShowItemCount = true)]
+    [PropertyOrder(-10)]
+    [InfoBox("资源地址取文件名，去掉最后一层扩展名。同名资源会在预览时提示。")]
+    [LabelText("目录收集（按顺序匹配）")]
+    [ListDrawerSettings(DraggableItems = true, ShowItemCount = true, DefaultExpandedState = true,
+        NumberOfItemsPerPage = 12)]
     public List<DirRule> dirRules = new List<DirRule>();
 
-    [LabelText("单资源例外")]
-    [TableList(AlwaysExpanded = true)]
-    public List<ExceptionRule> exceptions = new List<ExceptionRule>();
-
-    [LabelText("组策略(精确名优先，其次取最长前缀)")]
-    public List<GroupRule> groupRules = new List<GroupRule>();
-
-    [LabelText("忽略路径前缀(保留现有条目)")]
+    [LabelText("忽略路径")]
+    [Tooltip("忽略该路径及其子目录，保留现有条目。")]
     public List<string> ignorePaths = new List<string>();
 
-    [LabelText("受保护的手工组(精确组名)")]
-    public List<string> unmanagedGroups = new List<string> { BuiltInGroupName };
-
+    internal const string TableBinDir = "Assets/Res/LubanData/Bin";
     public const string AssetPath = "Assets/Res/Config/ResGroupRuleConfig.asset";
-    public const string BuiltInGroupName = "Built In Data";
     public const string ContentUpdateGroupPrefix = "Remote_ContentUpdate";
 
     public static ResGroupRuleConfig Load()
@@ -96,14 +91,14 @@ public class ResGroupRuleConfig : ScriptableObject
             return config;
 
         config = CreateInstance<ResGroupRuleConfig>();
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/Dll", group = "Remote_GameDll", extensions = ".bytes" });
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/LubanData/Bin", group = "Remote_DataTable", extensions = ".bytes", labels = "datatable" });
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/UI", subfolderAsGroup = true, groupNamePrefix = "Remote_", extensions = ".prefab" });
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/Scenes", group = "Remote_Scene", extensions = ".scene" });
-        config.groupRules.Add(new GroupRule { name = "Remote_Scene", bundleMode = BundledAssetGroupSchema.BundlePackingMode.PackSeparately });
+        config.dirRules.Add(new DirRule { dir = "Assets/Res/Dll", group = "Code_Game" });
+        config.dirRules.Add(new DirRule { dir = TableBinDir, group = "DataTable" });
+        config.dirRules.Add(new DirRule { dir = "Assets/Res/Scenes", group = "Scene" });
+        config.dirRules.Add(new DirRule { dir = "Assets/Res/UI", subfolderAsGroup = true });
         config.ignorePaths.Add("Assets/Res/LubanData/Json");
         config.ignorePaths.Add("Assets/Res/Config");
         config.ignorePaths.Add("Assets/Res/Scenes/Launch.scene");
+        config.ignorePaths.Add("Assets/Res/UI/BattlePanel/Sprites");
         AssetDatabase.CreateAsset(config, AssetPath);
         AssetDatabase.SaveAssets();
         return config;

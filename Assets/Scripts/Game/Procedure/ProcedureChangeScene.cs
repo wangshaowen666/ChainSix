@@ -8,10 +8,12 @@
 
 using cfg;
 using Cysharp.Threading.Tasks;
+using UnityEngine;
 
 public class ProcedureChangeScene : ProcedureBase
 {
     private string _curScene;
+    private LaunchPanel _retryPanel;
     public override void OnEnter()
     {
         base.OnEnter();
@@ -36,7 +38,17 @@ public class ProcedureChangeScene : ProcedureBase
 
     private async UniTaskVoid LoadSceneAsync(string nm)
     {
-        await CoreMgr.Res.LoadSceneAsync(nm);
+        _retryPanel?.SetTip("正在加载场景...", 0);
+        if (!await CoreMgr.Res.LoadSceneAsync(nm))
+        {
+            GameMgr.UI.PanelOff(DPnlId.LoadingPanel);
+            ShowRetry(nm);
+            return;
+        }
+
+        if (_retryPanel != null && !string.IsNullOrEmpty(_curScene))
+            Object.Destroy(_retryPanel.gameObject);
+        _retryPanel = null;
         
         GameMgr.UI.PanelOff(DPnlId.LoadingPanel);
         switch (nm)
@@ -63,5 +75,22 @@ public class ProcedureChangeScene : ProcedureBase
         }
         
         _curScene = nm;
+    }
+
+    private void ShowRetry(string address)
+    {
+        if (_retryPanel == null)
+        {
+            if (string.IsNullOrEmpty(_curScene))
+                _retryPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
+            else
+            {
+                var prefab = Resources.Load<GameObject>(LaunchConfig.LaunchPath);
+                var uiRoot = GameObject.Find(LaunchConfig.UIRoot);
+                _retryPanel = Object.Instantiate(prefab, uiRoot.transform).GetComponent<LaunchPanel>();
+                _retryPanel.transform.SetAsLastSibling();
+            }
+        }
+        _retryPanel.ShowRetry("场景加载失败，点击重试", () => LoadSceneAsync(address).Forget());
     }
 }

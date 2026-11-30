@@ -15,7 +15,7 @@ MonoBehaviour:
   m_GroupName: Remote_LoadingPanel
   m_Data:
     m_SerializedData: []
-  m_GUID: 2a788d46900c448b493ebcf4c8130a30
+  m_GUID: b21f6e6ea88d5461caab836d85b1a71f
   m_SerializeEntries:
   - m_GUID: d5f8b2a6e3c94b7d8a1f4c6e9b2d5a83
     m_Address: LoadingPanel

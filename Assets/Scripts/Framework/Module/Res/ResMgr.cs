@@ -2,7 +2,7 @@
  * File: ResMgr.cs
  * Author: Wsw
  * Feedback: 614270423@qq.com
- * Time: 2025/09/01 10:55:17 
+ * Time: 2025/09/01 10:55:17
  *--------------------------------------------------------------
  */
 
@@ -29,7 +29,7 @@ public class ResMgr : ManagerBase
     public UniTask<IList<T>> PreloadWithLabel<T>(string label)
         => _resLoader.PreloadWithLabel<T>(label);
 
-    public UniTask LoadSceneAsync(string sceneName, Action<float> onProgress = null)
+    public UniTask<bool> LoadSceneAsync(string sceneName, Action<float> onProgress = null)
         => _resLoader.LoadSceneAsync(sceneName, onProgress);
 
     public void Unload(string key) => _resLoader.Unload(key);
