@@ -67,3 +67,9 @@ Packages/nuget-packages/*
 !Packages/nuget-packages/NuGet.config
 !Packages/nuget-packages/package.json
 !Packages/nuget-packages/packages.config
+
+# 本地规则、测试与设计输出
+/.trae/rules/
+/Tests/
+/output/
+/文档/UI设计/
