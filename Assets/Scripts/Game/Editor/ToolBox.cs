@@ -19,6 +19,7 @@ public partial class ToolBox : OdinEditorWindow
     [CustomValueDrawer("DrawLogFieldWithButtons")]
     public string logInfoTextField = "";
     
+    [System.NonSerialized]
     private GUIStyle _logTextAreaStyle;
     private Vector2 _logScrollPosition;
 
@@ -33,21 +34,37 @@ public partial class ToolBox : OdinEditorWindow
         var testRect = new Rect(clearRect.x, clearRect.yMax + gap, buttonWidth, buttonHeight);
         var logRect = new Rect(row.x, row.y, Mathf.Max(1f, clearRect.x - gap - row.x), row.height);
 
-        // 固定按钮栏的位置，避免文本的最小布局宽度挤走按钮。
-        _logTextAreaStyle ??= new GUIStyle(EditorStyles.textArea) { wordWrap = true };
+        if (_logTextAreaStyle == null)
+        {
+            var textColor = EditorGUIUtility.isProSkin ? new Color(0.83f, 0.83f, 0.83f) : new Color(0.13f, 0.13f, 0.13f);
+            _logTextAreaStyle = new GUIStyle
+            {
+                wordWrap = true,
+                padding = new RectOffset(4, 4, 3, 3),
+                normal = { textColor = textColor },
+                hover = { textColor = textColor },
+                active = { textColor = textColor },
+                focused = { textColor = textColor },
+            };
+        }
+
+        // 输入框的边框固定在视口上，避免跟着日志内容滚动。
+        GUI.Box(logRect, GUIContent.none, EditorStyles.textField);
+        var viewport = new Rect(logRect.x + 1f, logRect.y + 1f,
+            Mathf.Max(1f, logRect.width - 2f), logRect.height - 2f);
         var content = new GUIContent(value);
-        float textWidth = logRect.width;
+        float textWidth = viewport.width;
         float textHeight = _logTextAreaStyle.CalcHeight(content, textWidth);
-        if (textHeight > logRect.height)
+        if (textHeight > viewport.height)
         {
             var scrollBar = GUI.skin.verticalScrollbar;
             textWidth = Mathf.Max(1f, textWidth - scrollBar.fixedWidth - scrollBar.margin.left);
             textHeight = _logTextAreaStyle.CalcHeight(content, textWidth);
         }
 
-        var textRect = new Rect(0f, 0f, textWidth, Mathf.Max(logRect.height, textHeight));
-        _logScrollPosition = GUI.BeginScrollView(logRect, _logScrollPosition, textRect);
-        value = EditorGUI.TextArea(textRect, value, _logTextAreaStyle);
+        var textRect = new Rect(0f, 0f, textWidth, Mathf.Max(viewport.height, textHeight));
+        _logScrollPosition = GUI.BeginScrollView(viewport, _logScrollPosition, textRect);
+        EditorGUI.SelectableLabel(textRect, value, _logTextAreaStyle);
         GUI.EndScrollView();
 
         var previousColor = GUI.color;

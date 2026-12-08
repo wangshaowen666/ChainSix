@@ -15,7 +15,7 @@ MonoBehaviour:
   m_DefaultGroup: bf255ecbf3561477ab7b4689c58a791b
   m_currentHash:
     serializedVersion: 2
-    Hash: 00000000000000000000000000000000
+    Hash: 600bb5f134a337116cc27e89ad5ad427
   m_OptimizeCatalogSize: 0
   m_BuildRemoteCatalog: 1
   m_BundleLocalCatalog: 0
@@ -38,10 +38,10 @@ MonoBehaviour:
     m_Id: 3ea6c2e4a980e4296b4e5f624f45399c
   m_RemoteCatalogLoadPath:
     m_Id: b506c82ad033c402d8ae152c8b595dc4
-  m_ContentStateBuildPathProfileVariableName: 
+  m_ContentStateBuildPathProfileVariableName: <default settings path>
   m_CustomContentStateBuildPath: 
   m_ContentStateBuildPath: 
-  m_BuildAddressablesWithPlayerBuild: 0
+  m_BuildAddressablesWithPlayerBuild: 2
   m_overridePlayerVersion: '[UnityEditor.PlayerSettings.bundleVersion]-module-layout-5'
   m_GroupAssets:
   - {fileID: 11400000, guid: 69ae6de724a424e9fad06f7993d12922, type: 2}
@@ -66,7 +66,7 @@ MonoBehaviour:
       - m_Id: 1c23c669ce6db414ab9ab70443594672
         m_Value: '{UnityEngine.AddressableAssets.Addressables.RuntimePath}/[BuildTarget]'
       - m_Id: 31cadf71602a44e1c9f6b49960d1bac0
-        m_Value: http://[PrivateIpAddress]:[HostingServicePort]
+        m_Value: http://192.168.14.58/MyServer/[BuildTarget]
       - m_Id: 3ea6c2e4a980e4296b4e5f624f45399c
         m_Value: '[Remote.BuildPath]/catalog'
       - m_Id: 6dafe219fc7434a5aaa22e01b562c17c
