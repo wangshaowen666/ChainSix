@@ -6,6 +6,7 @@
  *--------------------------------------------------------------
  */
 
+using System;
 using System.Collections.Generic;
 
 /// <summary>
@@ -13,143 +14,166 @@ using System.Collections.Generic;
 /// </summary>
 public class UpdateMgr : ManagerBase
 {
-    private readonly List<IUpdateable> _updateList = new List<IUpdateable>();
-    // Update时可能触发注册和移除，放到缓存中，在下一帧的遍历中才生效
-    private readonly List<IUpdateable> _addCaches = new List<IUpdateable>();
-    // 避免注册时列表每次Contains遍历的性能开销
-    private readonly HashSet<IUpdateable> _registered = new();
-    // 允许同一个IUpdateable多次调用移除，通过HashSet保证唯一
-    private readonly HashSet<IUpdateable> _rmvCaches = new HashSet<IUpdateable>();
-    // 合并用的复用列表，避免每次 DealCache 分配 GC
-    private readonly List<IUpdateable> _merged = new();
+    private readonly List<UpdateCallbackEntry> _updateList = new();
+    private readonly List<UpdateCallbackEntry> _pendingAdds = new();
+    // 待加入项存原下标，分发项存按位取反后的下标，注销时可以直接清掉对应槽位。
+    private readonly Dictionary<IUpdateable, int> _registered = new();
+    private bool _hasRemovals;
 
-    private bool _isAdd;
-    private bool _isRmv;
-    
 #if STATS_ON && UNITY_EDITOR
     private readonly Unity.Profiling.ProfilerMarker _updateMarker = new ("WGame.Update");
 #endif
 
-    public void RegisterUpdate(IUpdateable updateable)
+    public void RegisterUpdate(IUpdateable updateable, bool sceneScoped = true)
     {
-        // 同一帧 添加 移除 又添加会出现的问题，但实际触发可能极低，先不考虑
-        // if (_rmvCaches.Remove(updateable))
-        // {
-        //     _registered.Add(updateable);
-        //     return;
-        // }
-
-        if (!_registered.Add(updateable))
+        if (_registered.ContainsKey(updateable))
         {
             Log.Error("重复注册 Updateable:", updateable.GetType().Name);
             return;
         }
 
-        _isAdd = true;
-        for (int i = 0; i < _addCaches.Count; i++)
-        {
-            if (updateable.Priority > _addCaches[i].Priority)
-            {
-                _addCaches.Insert(i, updateable);
-                return;
-            }
-        }
-        
-        _addCaches.Add(updateable);
+        int index = _pendingAdds.Count;
+        // 缓存优先级，归并时只比较注册数据。
+        var entry = new UpdateCallbackEntry(updateable, updateable.Priority, sceneScoped);
+        _registered.Add(updateable, index);
+        _pendingAdds.Add(entry);
     }
 
     public void UnRegisterUpdate(IUpdateable updateable)
     {
-        _isRmv = true;
-        _rmvCaches.Add(updateable);
-        _registered.Remove(updateable);
+        if (!_registered.Remove(updateable, out int index))
+            return;
+
+        if (index < 0)
+        {
+            _updateList[~index] = default;
+            _hasRemovals = true;
+        }
+        else
+        {
+            _pendingAdds[index] = default;
+        }
     }
-    
+
     public void MyUpdate(float deltaTime, float realDeltaTime)
     {
-        if (_isAdd || _isRmv)
-        {
-            DealCache();
-            _isAdd = false;
-            _isRmv = false;
-        }
+        if (_hasRemovals || _pendingAdds.Count > 0)
+            ApplyPendingChanges();
 
 #if STATS_ON && UNITY_EDITOR
-        using (_updateMarker.Auto())
-        {
-            foreach (var u in _updateList)
-            {
-                u.MyUpdate(deltaTime, realDeltaTime);
-            }
-        }
-#else
-        foreach (var u in _updateList)
-        {
-            u.MyUpdate(deltaTime, realDeltaTime);
-        }
+        using var updateScope = _updateMarker.Auto();
 #endif
-    }
-
-    private void DealCache()
-    {
-        if (_isRmv && _rmvCaches.Count > 0)
+        for (int i = 0, count = _updateList.Count; i < count; i++)
         {
-            for (int i = _updateList.Count - 1; i >= 0; i--)
+            var updateable = _updateList[i].Updateable;
+            if (updateable == null)
+                continue;
+
+            try
             {
-                if (_rmvCaches.Remove(_updateList[i]))
-                    _updateList.RemoveAt(i);
+                updateable.MyUpdate(deltaTime, realDeltaTime);
             }
-        }
-
-        if (_isAdd && _addCaches.Count > 0)
-        {
-            // 过滤掉同时被移除的项
-            if (_isRmv)
+            catch (Exception ex)
             {
-                for (int i = _addCaches.Count - 1; i >= 0; i--)
-                {
-                    if (_rmvCaches.Remove(_addCaches[i]))
-                        _addCaches.RemoveAt(i);
-                }
+                Log.Error("Updateable 执行异常:", updateable.GetType().Name, ex);
             }
-
-            // _updateList 和 _addCaches 都按优先级降序，O(n+m)
-            if (_addCaches.Count > 0)
-            {
-                _merged.Clear();
-                int i = 0, j = 0;
-                while (i < _updateList.Count && j < _addCaches.Count)
-                {
-                    if (_updateList[i].Priority >= _addCaches[j].Priority)
-                        _merged.Add(_updateList[i++]);
-                    else
-                        _merged.Add(_addCaches[j++]);
-                }
-                while (i < _updateList.Count) _merged.Add(_updateList[i++]);
-                while (j < _addCaches.Count) _merged.Add(_addCaches[j++]);
-
-                _updateList.Clear();
-                _updateList.AddRange(_merged);
-            }
-
-            _addCaches.Clear();
-        }
-
-        if (_rmvCaches.Count > 0)
-        {
-            Log.Error("尝试移除未注册的Updateable");
-            _rmvCaches.Clear();
         }
     }
 
     public override void OnSceneExit()
     {
-        // _updateList.Clear();
-        // _addCaches.Clear();
-        // _registered.Clear();
-        // _rmvCaches.Clear();
-        // _merged.Clear();
-        // _isAdd = false;
-        // _isRmv = false;
+        UnregisterSceneUpdates(_updateList);
+        UnregisterSceneUpdates(_pendingAdds);
+    }
+
+    private void UnregisterSceneUpdates(List<UpdateCallbackEntry> entries)
+    {
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            if (entry.SceneScoped)
+                UnRegisterUpdate(entry.Updateable);
+        }
+    }
+
+    private void ApplyPendingChanges()
+    {
+        if (_hasRemovals)
+            RemoveInactiveUpdates();
+
+        _pendingAdds.RemoveAll(static entry => entry.Updateable == null);
+        if (_pendingAdds.Count == 0)
+            return;
+
+        if (_pendingAdds.Count > 1)
+            _pendingAdds.Sort();
+
+        MergePendingAdds();
+        _pendingAdds.Clear();
+    }
+
+    private void RemoveInactiveUpdates()
+    {
+        int keptCount = 0;
+        for (int i = 0; i < _updateList.Count; i++)
+        {
+            var entry = _updateList[i];
+            if (entry.Updateable == null)
+                continue;
+
+            if (keptCount != i)
+                SetActiveEntry(keptCount, entry);
+            keptCount++;
+        }
+        _updateList.RemoveRange(keptCount, _updateList.Count - keptCount);
+        _hasRemovals = false;
+    }
+
+    private void MergePendingAdds()
+    {
+        int existingIndex = _updateList.Count - 1;
+        _updateList.AddRange(_pendingAdds);
+        if (existingIndex < 0 || _updateList[existingIndex].Priority >= _pendingAdds[0].Priority)
+        {
+            for (int i = 0; i < _pendingAdds.Count; i++)
+            {
+                _registered[_pendingAdds[i].Updateable] = ~(existingIndex + 1 + i);
+            }
+            return;
+        }
+
+        // 从尾部归并可复用分发列表空间。同优先级先写新增项，让旧项留在前面。
+        int writeIndex = _updateList.Count - 1;
+        for (int pendingIndex = _pendingAdds.Count - 1; pendingIndex >= 0; pendingIndex--)
+        {
+            var pending = _pendingAdds[pendingIndex];
+            while (existingIndex >= 0 && _updateList[existingIndex].Priority < pending.Priority)
+            {
+                SetActiveEntry(writeIndex--, _updateList[existingIndex--]);
+            }
+            SetActiveEntry(writeIndex--, pending);
+        }
+    }
+
+    private void SetActiveEntry(int index, UpdateCallbackEntry entry)
+    {
+        _updateList[index] = entry;
+        _registered[entry.Updateable] = ~index;
+    }
+
+    private readonly struct UpdateCallbackEntry : IComparable<UpdateCallbackEntry>
+    {
+        public readonly IUpdateable Updateable;
+        public readonly int Priority;
+        public readonly bool SceneScoped;
+
+        public UpdateCallbackEntry(IUpdateable updateable, int priority, bool sceneScoped)
+        {
+            Updateable = updateable;
+            Priority = priority;
+            SceneScoped = sceneScoped;
+        }
+
+        public int CompareTo(UpdateCallbackEntry other) => other.Priority.CompareTo(Priority);
     }
 }

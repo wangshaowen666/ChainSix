@@ -27,7 +27,7 @@ public class FrameAnimMgr : ManagerBase, IUpdateable
 
     public override void OnInit()
     {
-        CoreMgr.Update.RegisterUpdate(this);
+        CoreMgr.Update.RegisterUpdate(this, sceneScoped: false);
     }
 
     /// <summary>

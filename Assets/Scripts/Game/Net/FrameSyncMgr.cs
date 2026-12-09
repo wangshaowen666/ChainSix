@@ -51,7 +51,7 @@ public class FrameSyncMgr : ManagerBase, IUpdateable
     {
         GameMgr.NetMsg.OnFrameData += EnqueueFrame;
         //CoreMgr.Net.OnDisconnected += OnDisconnected;
-        CoreMgr.Update.RegisterUpdate(this);
+        CoreMgr.Update.RegisterUpdate(this, sceneScoped: false);
     }
 
     /// <summary>

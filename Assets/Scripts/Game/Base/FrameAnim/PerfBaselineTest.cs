@@ -58,11 +58,25 @@ public class PerfBaselineTest : MonoBehaviour, IUpdateable
 
     private bool _running;
     private bool _built;
+    private bool _updateEnabled;
 
     private void Awake()
     {
         if (AutoStart)
             Build();
+    }
+
+    private void OnEnable()
+    {
+        _updateEnabled = true;
+        if (_built)
+            CoreMgr.Update.RegisterUpdate(this);
+    }
+
+    private void OnDisable()
+    {
+        _updateEnabled = false;
+        CoreMgr.Update.UnRegisterUpdate(this);
     }
 
     private void OnDestroy()
@@ -106,7 +120,8 @@ public class PerfBaselineTest : MonoBehaviour, IUpdateable
             case BaselineMode.Instanced: BuildInstanced(); break;
         }
 
-        CoreMgr.Update.RegisterUpdate(this);
+        if (_updateEnabled)
+            CoreMgr.Update.RegisterUpdate(this);
         Log.Info("[PerfBaseline] 开始: mode=", Mode, " count=", ObjectCount);
     }
 
