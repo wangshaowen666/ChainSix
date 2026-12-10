@@ -117,7 +117,7 @@
 //     /// <summary>
 //     /// 场景退出时断开连接
 //     /// </summary>
-//     public override void OnSceneExit()
+//     public override void OnSceneExit(string sceneNm)
 //     {
 //         //Disconnect();
 //     }

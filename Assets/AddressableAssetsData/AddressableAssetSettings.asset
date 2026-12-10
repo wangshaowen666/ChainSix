@@ -42,7 +42,7 @@ MonoBehaviour:
   m_CustomContentStateBuildPath: 
   m_ContentStateBuildPath: 
   m_BuildAddressablesWithPlayerBuild: 2
-  m_overridePlayerVersion: '[UnityEditor.PlayerSettings.bundleVersion]-module-layout-5'
+  m_overridePlayerVersion: '[UnityEditor.PlayerSettings.bundleVersion]-module-layout-6'
   m_GroupAssets:
   - {fileID: 11400000, guid: 69ae6de724a424e9fad06f7993d12922, type: 2}
   - {fileID: 11400000, guid: dd3d6b0645ab847a2b162d070d1693cb, type: 2}

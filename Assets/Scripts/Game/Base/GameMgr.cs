@@ -18,6 +18,7 @@ public static class GameMgr
     public static readonly HttpMsgHandler HttpMsg = new();
     public static readonly FrameSyncMgr FrameSync = new();
     public static readonly RoomMgr Room = new();
+    public static readonly CameraMgr Camera = new();
     public static readonly UIMgr UI = new();
     public static readonly EntityPool EntityPool = new();
     public static readonly BattleMgr Battle = new();
@@ -38,6 +39,7 @@ public static class GameMgr
             HttpMsg,
             FrameSync,
             Room,
+            Camera,
             UI,
             EntityPool, // 须在 Battle 之前注册：逆序清理时战斗先 Dispose 归还实体，EntityPool 再清池
             Battle,
@@ -57,10 +59,5 @@ public static class GameMgr
     {
         for (int i = s_managers.Length - 1; i >= 0; i--)
             s_managers[i].OnSceneExit(sceneNm);
-    }
-    public static void OnGameRestart()
-    {
-        for (int i = s_managers.Length - 1; i >= 0; i--)
-            s_managers[i].OnGameRestart();
     }
 }

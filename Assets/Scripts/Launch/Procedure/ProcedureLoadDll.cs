@@ -34,9 +34,8 @@ public class ProcedureLoadDll : ProcedureBase
     {
         try
         {
-            // 补充AOT元数据：必须在加载热更程序集之前完成（官方要求的时序）。
-            // 放在AOT侧执行——这里的 await handle 泛型实例化在AOT编译时已生成，不存在鸡生蛋问题
-            ReplenishMeta();
+            // 热更入口可能立即使用 AOT 泛型，先完成补充元数据。
+            await ReplenishMeta();
             var hotEntryAss = Assembly.Load(await LoadDllBytes(LaunchConfig.HotEntryAddress));
             StartHotUpdate(hotEntryAss);
         }
@@ -51,24 +50,15 @@ public class ProcedureLoadDll : ProcedureBase
         }
     }
 
-    /// <summary>
-    /// 补充AOT元数据（从热更代码挪到AOT侧：保证时序在热更程序集加载之前）
-    /// 注意：数组 foreach 不需要泛型枚举器；await handle 模式在AOT侧实例化已存在
-    /// </summary>
-    private static void ReplenishMeta()
+    private async UniTask ReplenishMeta()
     {
-        foreach (string assembly in LaunchConfig.AotAssemblies)
+        for (int i = 0; i < LaunchConfig.AotAssemblies.Count; i++)
         {
-            var asset = Resources.Load<TextAsset>("Bootstrap/Aot/" + assembly);
-            if (asset == null)
-                throw new InvalidOperationException($"Player 缺少 AOT 元数据 {assembly}");
-            try
-            {
-                var status = RuntimeApi.LoadMetadataForAOTAssembly(asset.bytes, HomologousImageMode.SuperSet);
-                if ((int)status != 0)
-                    throw new InvalidOperationException($"AOT 元数据加载失败 {assembly}: {status}");
-            }
-            finally { Resources.UnloadAsset(asset); }
+            string assembly = LaunchConfig.AotAssemblies[i];
+            var bytes = await LoadDllBytes(assembly);
+            var status = RuntimeApi.LoadMetadataForAOTAssembly(bytes, HomologousImageMode.SuperSet);
+            if (status != LoadImageErrorCode.OK)
+                throw new InvalidOperationException($"AOT 元数据加载失败 {assembly}: {status}");
         }
     }
 #endif
@@ -97,7 +87,7 @@ public class ProcedureLoadDll : ProcedureBase
         {
             await handle;
             if (handle.Status != AsyncOperationStatus.Succeeded || handle.Result == null)
-                throw new InvalidOperationException($"热更程序集加载失败 {key}", handle.OperationException);
+                throw new InvalidOperationException($"程序集加载失败 {key}", handle.OperationException);
             return handle.Result.bytes;
         }
         finally { Addressables.Release(handle); }

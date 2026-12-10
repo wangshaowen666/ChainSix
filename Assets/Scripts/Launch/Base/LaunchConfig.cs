@@ -27,8 +27,10 @@ public static class LaunchConfig
     public const string UIRoot = "UIRoot";
     // ui相机名
     public const string UICamera = "UICamera";
+    public const string UICameraKey = "uiCamera";
     // 登陆界面路径
     public const string LaunchPath = "LaunchPanel/LaunchPanel";
+    public const string DialogPath = "LaunchDialog/LaunchDialog";
     // 启动游戏获取服务器设置网址
     public const string ServerSettingURL = "http://localhost:6666/?CH=Api&Opt=GetServerSetting";
     // 跳过版本检查

@@ -22,6 +22,7 @@ public class ProcedurePreload : ProcedureBase
     public override void OnEnter()
     {
         base.OnEnter();
+        GameMgr.Camera.BindUICamera(_fsm.GetData<Camera>(LaunchConfig.UICameraKey));
         AsyncRun().Forget();
     }
 
@@ -40,7 +41,7 @@ public class ProcedurePreload : ProcedureBase
         catch (System.Exception error)
         {
             Log.Warning("大厅配置加载失败", error);
-            _loginPanel.ShowRetry("大厅配置加载失败，点击重试", () => AsyncRun().Forget());
+            LaunchDialog.Show("大厅配置加载失败，请重试。", () => AsyncRun().Forget());
         }
     }
 }

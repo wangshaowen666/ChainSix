@@ -30,7 +30,7 @@ public class HttpMsgHandler : ManagerBase
         GameMgr.Account.OnLoginStateChanged += InvalidateHeaders;
     }
 
-    public override void OnSceneExit()
+    public override void OnSceneExit(string sceneNm)
     {
         //GameMgr.Account.OnLoginStateChanged -= InvalidateHeaders;
     }

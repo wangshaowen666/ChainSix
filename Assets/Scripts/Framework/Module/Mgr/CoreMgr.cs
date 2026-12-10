@@ -42,14 +42,9 @@ public static class CoreMgr
             mgr.OnInit();
     }
 
-    public static void OnSceneExit()
+    public static void OnSceneExit(string sceneNm)
     {
         for (int i = s_managers.Length - 1; i >= 0; i--)
-            s_managers[i].OnSceneExit();
-    }
-    public static void OnGameRestart()
-    {
-        for (int i = s_managers.Length - 1; i >= 0; i--)
-            s_managers[i].OnGameRestart();
+            s_managers[i].OnSceneExit(sceneNm);
     }
 }

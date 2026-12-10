@@ -16,7 +16,7 @@ public class ProcedureBattle : ProcedureBase
     {
         base.OnEnter();
 
-        GameCamera.SetMainCamera(GameCamera.BattleCameraName);
+        GameMgr.Camera.SetMainCamera(GameConfig.BattleCameraName);
         GameMgr.UI.PanelOn(DPnlId.BattlePanel);
 
         // 战斗内退战斗回主界面（2-11 死亡结算按钮，事件解耦对齐 ProcedureMain.ProcedureExitMain 模式）

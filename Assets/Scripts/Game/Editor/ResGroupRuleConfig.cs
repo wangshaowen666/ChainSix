@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using Sirenix.OdinInspector;
 using UnityEditor;
+using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEngine;
 
 public class ResGroupRuleConfig : ScriptableObject
@@ -35,12 +36,16 @@ public class ResGroupRuleConfig : ScriptableObject
         public string group;
         [LabelText("按子目录拆组")] public bool subfolderAsGroup;
         [LabelText("交付位置")] public Delivery delivery = Delivery.Remote;
+        [LabelText("每个资源单独打包")] public bool packSeparately;
         [LabelText("标签（逗号分隔）")]
         [Tooltip("填写额外标签。Luban 表的运行时标签由同步自动生成。")]
         public string labels;
 
         // 旧配置中的 Auto 序列化为 0，按新的默认值交付。
         public Delivery EffectiveDelivery => delivery == Delivery.Local ? Delivery.Local : Delivery.Remote;
+        internal BundledAssetGroupSchema.BundlePackingMode BundleMode => packSeparately
+            ? BundledAssetGroupSchema.BundlePackingMode.PackSeparately
+            : BundledAssetGroupSchema.BundlePackingMode.PackTogether;
 
         public string GetGroupName(string child = null)
         {
@@ -91,7 +96,7 @@ public class ResGroupRuleConfig : ScriptableObject
             return config;
 
         config = CreateInstance<ResGroupRuleConfig>();
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/Dll", group = "Code_Game" });
+        config.dirRules.Add(new DirRule { dir = "Assets/Res/Dll", group = "Code_Game", packSeparately = true });
         config.dirRules.Add(new DirRule { dir = TableBinDir, group = "DataTable" });
         config.dirRules.Add(new DirRule { dir = "Assets/Res/Scenes", group = "Scene" });
         config.dirRules.Add(new DirRule { dir = "Assets/Res/UI", subfolderAsGroup = true });

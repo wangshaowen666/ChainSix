@@ -77,11 +77,4 @@ public class BattleMgr : ManagerBase
             _battleView = null;
         }
     }
-
-    public override void OnGameRestart()
-    {
-        base.OnGameRestart();
-        _battleView?.Dispose();
-        _battleView = null;
-    }
 }

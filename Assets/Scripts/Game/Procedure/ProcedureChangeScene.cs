@@ -13,7 +13,6 @@ using UnityEngine;
 public class ProcedureChangeScene : ProcedureBase
 {
     private string _curScene;
-    private LaunchPanel _retryPanel;
     public override void OnEnter()
     {
         base.OnEnter();
@@ -28,9 +27,8 @@ public class ProcedureChangeScene : ProcedureBase
         // _curScene为空意味着首次从登陆进入主界面
         if (!string.IsNullOrEmpty(_curScene))
         {
-            GameMgr.UI.PanelOn(DPnlId.LoadingPanel);
             GameMgr.OnSceneExit(_curScene);
-            CoreMgr.OnSceneExit();
+            CoreMgr.OnSceneExit(_curScene);
         }
 
         LoadSceneAsync(nm).Forget();
@@ -38,19 +36,27 @@ public class ProcedureChangeScene : ProcedureBase
 
     private async UniTaskVoid LoadSceneAsync(string nm)
     {
-        _retryPanel?.SetTip("正在加载场景...", 0);
-        if (!await CoreMgr.Res.LoadSceneAsync(nm))
-        {
+        var firstLoad = string.IsNullOrEmpty(_curScene);
+        var launchPanel = firstLoad ? _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel) : null;
+        if (launchPanel)
+            launchPanel.SetTip("正在加载场景...", .9f);
+        if (!firstLoad)
+            GameMgr.UI.PanelOn(DPnlId.LoadingPanel);
+
+        var loaded = await CoreMgr.Res.LoadSceneAsync(nm, launchPanel ? progress =>
+            launchPanel.SetTip("正在加载场景...", .9f + .09f * progress) : null);
+        if (!firstLoad)
             GameMgr.UI.PanelOff(DPnlId.LoadingPanel);
-            ShowRetry(nm);
+
+        if (!loaded)
+        {
+            LaunchDialog.Show("场景加载失败，请重试。", () => LoadSceneAsync(nm).Forget());
             return;
         }
 
-        if (_retryPanel != null && !string.IsNullOrEmpty(_curScene))
-            Object.Destroy(_retryPanel.gameObject);
-        _retryPanel = null;
-        
-        GameMgr.UI.PanelOff(DPnlId.LoadingPanel);
+        if (launchPanel)
+            await launchPanel.FinishAsync();
+
         switch (nm)
         {
             case GameConfig.MainScene:
@@ -67,30 +73,13 @@ public class ProcedureChangeScene : ProcedureBase
                 break;
         }
 
-        if (string.IsNullOrEmpty(_curScene))
+        if (firstLoad)
         {
-            var loadingPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
             _fsm.RemoveData(LaunchConfig.LaunchPanel);
-            UnityEngine.Object.Destroy(loadingPanel.gameObject);
+            if (launchPanel)
+                Object.Destroy(launchPanel.gameObject);
         }
-        
-        _curScene = nm;
-    }
 
-    private void ShowRetry(string address)
-    {
-        if (_retryPanel == null)
-        {
-            if (string.IsNullOrEmpty(_curScene))
-                _retryPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
-            else
-            {
-                var prefab = Resources.Load<GameObject>(LaunchConfig.LaunchPath);
-                var uiRoot = GameObject.Find(LaunchConfig.UIRoot);
-                _retryPanel = Object.Instantiate(prefab, uiRoot.transform).GetComponent<LaunchPanel>();
-                _retryPanel.transform.SetAsLastSibling();
-            }
-        }
-        _retryPanel.ShowRetry("场景加载失败，点击重试", () => LoadSceneAsync(address).Forget());
+        _curScene = nm;
     }
 }

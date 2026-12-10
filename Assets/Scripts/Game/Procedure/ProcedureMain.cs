@@ -26,7 +26,7 @@ public class ProcedureMain : ProcedureBase
         base.OnEnter();
 
         GameMgr.Event.Register<BattleMode>(GameEvent.ProcedureExitMain, RunProcedure);
-        GameCamera.SetMainCamera(GameCamera.MapCameraName);
+        GameMgr.Camera.SetMainCamera(GameConfig.MapCameraName);
         GameMgr.UI.PanelOn(DPnlId.MainPanel);
     }
 

@@ -92,14 +92,9 @@ public class FrameAnimMgr : ManagerBase, IUpdateable
         }
     }
 
-    public override void OnSceneExit()
+    public override void OnSceneExit(string sceneNm)
     {
         // 场景无关的通用清理：切场景时视图随之销毁，统一回收兜底（视图自身的 ReleasePlayer 幂等）
-        ReleaseAll();
-    }
-
-    public override void OnGameRestart()
-    {
         ReleaseAll();
     }
 

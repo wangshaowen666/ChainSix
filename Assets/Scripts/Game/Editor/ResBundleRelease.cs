@@ -36,7 +36,7 @@ internal static class ResBundleRelease
         public string loadPathVariable;
     }
 
-    internal const string LayoutVersion = "module-layout-5";
+    internal const string LayoutVersion = "module-layout-6";
 
     private const string StateFileName = "addressables_content_state.bin";
     private const string LayoutFileName = "group-layout.json";
@@ -87,11 +87,20 @@ internal static class ResBundleRelease
         }
     }
 
-    public static void ArchiveBaseline(AddressableAssetSettings settings, string sourcePath)
+    public static string GetAotArchivePath(string baselinePath)
+    {
+        return Path.Combine(Path.GetDirectoryName(baselinePath), "Aot");
+    }
+
+    public static void ArchiveBaseline(AddressableAssetSettings settings, string sourcePath, string dllDirectory)
     {
         string path = GetBaselinePath(settings);
         string folder = Path.GetDirectoryName(path);
-        Directory.CreateDirectory(folder);
+        string aotArchive = GetAotArchivePath(path);
+        Directory.CreateDirectory(aotArchive);
+        foreach (string assembly in LaunchConfig.AotAssemblies)
+            File.Copy(Path.Combine(dllDirectory, assembly + ".bytes"), Path.Combine(aotArchive, assembly), true);
+
         string layout = JsonUtility.ToJson(CaptureLayout(settings), true);
         string stagedLayout = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
         try

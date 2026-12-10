@@ -14,6 +14,6 @@ public class ProcedureTest : ProcedureBase
     public override void OnEnter()
     {
         base.OnEnter();
-        GameCamera.SetMainCamera(GameCamera.TestCameraName);
+        GameMgr.Camera.SetMainCamera(GameConfig.TestCameraName);
     }
 }

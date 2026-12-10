@@ -19,26 +19,9 @@ public abstract class ManagerBase
 
     }
 
-    /// <summary>
-    /// 场景退出，不关心具体场景，框架层使用
-    /// </summary>
-    public virtual void OnSceneExit()
-    {
-    }
-    
-    /// <summary>
-    /// 场景退出，关心具体场景，业务层使用
-    /// </summary>
+    /// <summary>场景退出时清理相关状态。</summary>
+    /// <param name="sceneNm">正在离开的场景名。</param>
     public virtual void OnSceneExit(string sceneNm)
     {
-        OnSceneExit();
-    }
-
-    /// <summary>
-    /// 游戏重启
-    /// </summary>
-    public virtual void OnGameRestart()
-    {
-
     }
 }

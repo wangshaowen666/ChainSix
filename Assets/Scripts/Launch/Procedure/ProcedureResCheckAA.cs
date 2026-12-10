@@ -42,7 +42,7 @@ public class ProcedureResCheckAA : ProcedureBase
 #if UNITY_EDITOR
             var keys = HomeDownloadKeys;
 #else
-            var keys = new[] { LaunchConfig.HotEntryAddress }.Concat(HomeDownloadKeys).ToArray();
+            var keys = new[] { LaunchConfig.HotEntryAddress }.Concat(LaunchConfig.AotAssemblies).Concat(HomeDownloadKeys).ToArray();
 #endif
             using var download = new CancellationTokenSource();
             using var timeout = download.CancelAfterSlim(TimeSpan.FromSeconds(90), DelayType.Realtime);
@@ -56,7 +56,7 @@ public class ProcedureResCheckAA : ProcedureBase
         catch (Exception error)
         {
             Log.Warning("大厅资源准备失败", error);
-            _loginPanel.ShowRetry("大厅资源加载失败，点击重试", StartDownload);
+            LaunchDialog.Show("大厅资源加载失败，请重试。", StartDownload);
         }
     }
 }

@@ -7,6 +7,7 @@
  */
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HybridCLR.Editor.Commands;
@@ -68,7 +69,7 @@ public partial class ToolBox
             if (!SyncResGroups(false, contentUpdate))
                 return;
 
-            PrepareDll(contentUpdate);
+            PrepareDll(contentUpdate, statePath);
             if (!SyncResGroups(true, contentUpdate))
                 return;
 
@@ -93,7 +94,7 @@ public partial class ToolBox
             }
             ResBundleRelease.Publish(settings, result, baseline.playerVersion, editorPathConfig.remotePath);
             if (!contentUpdate)
-                ResBundleRelease.ArchiveBaseline(settings, statePath);
+                ResBundleRelease.ArchiveBaseline(settings, statePath, editorPathConfig.dllTargetPath);
             AddLogInfo($"{(contentUpdate ? "热更" : "全量")} Bundle 发布完成: {baseline.playerVersion}");
         }
         catch (Exception ex)
@@ -115,7 +116,6 @@ public partial class ToolBox
                 return;
             }
             
-            RequireLocalAot();
             string projectRootPath = Directory.GetParent(Application.dataPath)?.FullName;
             BuildTarget buildTarget = EditorUserBuildSettings.activeBuildTarget;
             
@@ -204,7 +204,6 @@ public partial class ToolBox
     {
         try
         {
-            RequireLocalAot();
             EditorApplication.ExecuteMenuItem("微信小游戏/转换小游戏");
         }
         catch (Exception error)
@@ -270,16 +269,21 @@ public partial class ToolBox
         }
     }
 
-    private void PrepareDll(bool contentUpdate)
+    private void PrepareDll(bool contentUpdate, string baselinePath)
     {
+        var hotDlls = HybridCLRSettings.Instance.hotUpdateAssemblyDefinitions.Select(assembly => assembly.name + ".dll").ToArray();
+        if (hotDlls.Length == 0)
+            throw new InvalidOperationException("HybridCLR 未配置热更程序集");
+
         BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
         if (!contentUpdate)
         {
             if (string.IsNullOrWhiteSpace(editorPathConfig.dllSourcePath))
                 throw new InvalidOperationException("请配置 HybridCLR DLL 源目录");
             PrebuildCommand.GenerateAll();
-            PrepareLocalAot(target);
-            CopyDll(Path.Combine(editorPathConfig.dllSourcePath, target.ToString()));
+            CopyDll(HybridCLR.Editor.SettingsUtil.GetAssembliesPostIl2CppStripDir(target), LaunchConfig.AotAssemblies);
+            CopyDll(Path.Combine(editorPathConfig.dllSourcePath, target.ToString()), hotDlls);
+            AssetDatabase.Refresh();
             return;
         }
 
@@ -295,7 +299,10 @@ public partial class ToolBox
             }, folder);
             if (compilation.assemblies == null || compilation.assemblies.Count == 0)
                 throw new InvalidOperationException("热更 DLL 编译未生成产物");
-            CopyDll(folder);
+            // 远端补充文件须匹配本次热更所对应的主包基线。
+            CopyDll(ResBundleRelease.GetAotArchivePath(baselinePath), LaunchConfig.AotAssemblies);
+            CopyDll(folder, hotDlls);
+            AssetDatabase.Refresh();
         }
         finally
         {
@@ -303,46 +310,13 @@ public partial class ToolBox
         }
     }
 
-    private static void PrepareLocalAot(BuildTarget target)
+    private void CopyDll(string source, IReadOnlyList<string> dlls)
     {
-        string source = HybridCLR.Editor.SettingsUtil.GetAssembliesPostIl2CppStripDir(target);
-        const string destination = "Assets/Resources/Bootstrap/Aot";
-        foreach (string name in LaunchConfig.AotAssemblies)
-        {
-            var file = Path.Combine(source, name);
-            if (!File.Exists(file) || new FileInfo(file).Length == 0)
-                throw new FileNotFoundException($"当前平台缺少裁剪后 AOT 程序集 {name}", file);
-        }
-        Directory.CreateDirectory(destination);
-        foreach (string name in LaunchConfig.AotAssemblies)
-            File.Copy(Path.Combine(source, name), Path.Combine(destination, name + ".bytes"), true);
-        File.WriteAllText(Path.Combine(destination, "PlayerBaseline.txt"), AotPlayerBaseline(target));
-        AssetDatabase.Refresh();
-    }
-
-    private static string AotPlayerBaseline(BuildTarget target)
-    {
-        return $"{target}/{PlayerSettings.bundleVersion}/{ResBundleRelease.LayoutVersion}";
-    }
-
-    private static void RequireLocalAot()
-    {
-        var marker = Resources.Load<TextAsset>("Bootstrap/Aot/PlayerBaseline");
-        if (marker == null || marker.text != AotPlayerBaseline(EditorUserBuildSettings.activeBuildTarget) ||
-            LaunchConfig.AotAssemblies.Any(name => Resources.Load<TextAsset>("Bootstrap/Aot/" + name) == null))
-            throw new InvalidOperationException("当前平台或 Player 版本缺少 AOT 启动资源，请先构建新 Bundle");
-    }
-
-    private void CopyDll(string source)
-    {
-        var dlls = HybridCLRSettings.Instance.hotUpdateAssemblyDefinitions.Select(assembly => assembly.name + ".dll").ToArray();
-        if (dlls.Length == 0)
-            throw new InvalidOperationException("HybridCLR 未配置热更程序集");
         foreach (string dll in dlls)
         {
             string sourcePath = Path.Combine(source, dll);
             if (!File.Exists(sourcePath) || new FileInfo(sourcePath).Length == 0)
-                throw new FileNotFoundException($"缺少本次构建所需的热更 DLL: {sourcePath}", sourcePath);
+                throw new FileNotFoundException($"缺少本次构建所需的 DLL: {sourcePath}", sourcePath);
         }
         Directory.CreateDirectory(editorPathConfig.dllTargetPath);
         foreach (string dll in dlls)
@@ -350,6 +324,5 @@ public partial class ToolBox
             File.Copy(Path.Combine(source, dll), Path.Combine(editorPathConfig.dllTargetPath, dll + ".bytes"), true);
             AddLogInfo("同步 DLL: " + dll);
         }
-        AssetDatabase.Refresh();
     }
 }

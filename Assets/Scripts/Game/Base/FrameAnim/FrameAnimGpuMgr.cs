@@ -16,7 +16,7 @@ using UnityEngine;
 /// - 材质克隆池：逐实例差异（起播第一帧/相位/闪白/变速/染色）走"每实例每 clip 材质克隆"，
 ///   克隆随怪池化复用；同 shader 多材质不涨 SetPass（SRP Batcher 按 shader 合批，
 ///   实测见《序列帧渲染方案性能基线对比与定案》第六节）
-/// 接入：GameMgr.FrameAnimGpu，由 GameMgr 统一 OnInit / OnSceneExit / OnGameRestart 生命周期
+/// 接入：GameMgr.FrameAnimGpu，由 GameMgr 统一 OnInit / OnSceneExit 生命周期
 /// </summary>
 public sealed class FrameAnimGpuMgr : ManagerBase
 {
@@ -94,17 +94,12 @@ public sealed class FrameAnimGpuMgr : ManagerBase
         stack.Push(mat);
     }
 
-    public override void OnSceneExit()
+    public override void OnSceneExit(string sceneNm)
     {
         ClearAll();
     }
 
-    public override void OnGameRestart()
-    {
-        ClearAll();
-    }
-
-    /// <summary>统一销毁全部 clip 派生资源与克隆材质（切场景/重启时调用，全实例共享所以一次清）</summary>
+    /// <summary>统一销毁全部 clip 派生资源与克隆材质（切场景时调用，全实例共享所以一次清）</summary>
     private void ClearAll()
     {
         foreach (var kv in _clips)

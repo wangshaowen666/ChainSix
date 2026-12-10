@@ -80,7 +80,7 @@ public class UpdateMgr : ManagerBase
         }
     }
 
-    public override void OnSceneExit()
+    public override void OnSceneExit(string sceneNm)
     {
         UnregisterSceneUpdates(_updateList);
         UnregisterSceneUpdates(_pendingAdds);

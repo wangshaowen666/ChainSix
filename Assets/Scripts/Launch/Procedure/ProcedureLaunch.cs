@@ -14,12 +14,17 @@ public class ProcedureLaunch : ProcedureBase
 {
     private readonly int _layer = LayerMask.NameToLayer("UI");
     private Transform _uiRoot;
+    private Camera _uiCamera;
     
     public override void OnEnter()
     {
         base.OnEnter();
-        GameCamera.CreateUICamera();
-        CreateUICanvas();
+        if (!_uiRoot)
+        {
+            _uiCamera = CreateUICamera();
+            CreateUICanvas();
+        }
+        _fsm.SetData(LaunchConfig.UICameraKey, _uiCamera);
         
         var panel = LoadLoginPanel();
         _fsm.SetData(LaunchConfig.LaunchPanel, panel);
@@ -41,6 +46,17 @@ public class ProcedureLaunch : ProcedureBase
         return loginInstance.GetComponent<LaunchPanel>();
     }
     
+    private Camera CreateUICamera()
+    {
+        var obj = new GameObject(LaunchConfig.UICamera);
+        var camera = obj.AddComponent<Camera>();
+        camera.orthographic = true;
+        camera.cullingMask = 1 << _layer;
+        camera.clearFlags = CameraClearFlags.Depth;
+        Object.DontDestroyOnLoad(obj);
+        return camera;
+    }
+
     private void CreateUICanvas()
     {
         var obj = new GameObject()
@@ -52,7 +68,7 @@ public class ProcedureLaunch : ProcedureBase
         var canvas = obj.AddComponent<Canvas>();
         obj.AddComponent<GraphicRaycaster>();
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
-        canvas.worldCamera = GameCamera.UICamera;
+        canvas.worldCamera = _uiCamera;
         
         var uiRoot = new GameObject { name = LaunchConfig.UIRoot, layer = _layer };
         uiRoot.transform.SetParent(obj.transform, false);

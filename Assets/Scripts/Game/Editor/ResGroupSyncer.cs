@@ -52,7 +52,7 @@ public static class ResGroupSyncer
     private class SyncPlan
     {
         public readonly Dictionary<string, DesiredEntry> entries = new Dictionary<string, DesiredEntry>();
-        public readonly Dictionary<string, ResGroupRuleConfig.Delivery> groups = new Dictionary<string, ResGroupRuleConfig.Delivery>();
+        public readonly Dictionary<string, ResGroupRuleConfig.DirRule> groups = new Dictionary<string, ResGroupRuleConfig.DirRule>();
         public readonly Dictionary<string, AddressableAssetGroup> existingGroups = new Dictionary<string, AddressableAssetGroup>();
         public readonly Dictionary<string, AddressableAssetEntry> existingEntries = new Dictionary<string, AddressableAssetEntry>();
         public readonly HashSet<string> removals = new HashSet<string>();
@@ -145,7 +145,7 @@ public static class ResGroupSyncer
             if (group == null || GroupNeedsUpdate(group, pair.Value))
             {
                 changedGroups++;
-                report.infos.Add($"{(group == null ? "创建组" : "更新组策略")}: {pair.Key} / {pair.Value}");
+                report.infos.Add($"{(group == null ? "创建组" : "更新组策略")}: {pair.Key} / {pair.Value.EffectiveDelivery} / {pair.Value.BundleMode}");
             }
         }
 
@@ -238,11 +238,12 @@ public static class ResGroupSyncer
             {
                 guid = guid, path = path, group = groupName, address = address, labels = GetLabels(path, rule.labels)
             });
-            var delivery = rule.source.EffectiveDelivery;
-            if (!plan.groups.TryGetValue(groupName, out var existingDelivery))
-                plan.groups.Add(groupName, delivery);
-            else if (existingDelivery != delivery)
+            if (!plan.groups.TryGetValue(groupName, out var groupRule))
+                plan.groups.Add(groupName, rule.source);
+            else if (groupRule.EffectiveDelivery != rule.source.EffectiveDelivery)
                 report.errors.Add($"同一组配置了不同的交付位置: {groupName} ({path})");
+            else if (groupRule.BundleMode != rule.source.BundleMode)
+                report.errors.Add($"同一组配置了不同的分包策略: {groupName} ({path})");
         }
 
         FilterPackedSprites(plan);
@@ -472,13 +473,16 @@ public static class ResGroupSyncer
                 report.warnings.Add($"启动或大厅会提前下载战斗 Bundle: {entry.path} ({entry.group})");
         }
 
-        // Addressables 的 PackTogether 仍会把场景和普通资源打进不同 Bundle。
-        (string group, bool isScene) GetBundleKey(DesiredEntry entry)
+        (string group, bool isScene, string guid) GetBundleKey(DesiredEntry entry)
         {
+            if (plan.groups[entry.group].packSeparately)
+                return (entry.group, false, entry.guid);
+
+            // Addressables 的 PackTogether 仍会把场景和普通资源打进不同 Bundle。
             string extension = Path.GetExtension(entry.path);
             bool isScene = string.Equals(extension, ".unity", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(extension, ".scene", StringComparison.OrdinalIgnoreCase);
-            return (entry.group, isScene);
+            return (entry.group, isScene, null);
         }
     }
 
@@ -546,12 +550,13 @@ public static class ResGroupSyncer
         settings.CatalogRequestsTimeout = 5;
     }
 
-    private static bool GroupNeedsUpdate(AddressableAssetGroup group, ResGroupRuleConfig.Delivery delivery)
+    private static bool GroupNeedsUpdate(AddressableAssetGroup group, ResGroupRuleConfig.DirRule rule)
     {
         var schema = group.GetSchema<BundledAssetGroupSchema>();
         var update = group.GetSchema<ContentUpdateGroupSchema>();
+        var delivery = rule.EffectiveDelivery;
         string location = delivery == ResGroupRuleConfig.Delivery.Remote ? "Remote" : "Local";
-        return schema == null || update == null || schema.BundleMode != BundledAssetGroupSchema.BundlePackingMode.PackTogether
+        return schema == null || update == null || schema.BundleMode != rule.BundleMode
                || update.StaticContent != (delivery == ResGroupRuleConfig.Delivery.Local)
                || schema.BuildPath.GetName(group.Settings) != location + ".BuildPath"
                || schema.LoadPath.GetName(group.Settings) != location + ".LoadPath"
@@ -560,7 +565,7 @@ public static class ResGroupSyncer
                || schema.InternalIdNamingMode != BundledAssetGroupSchema.AssetNamingMode.Filename;
     }
 
-    private static void ApplyGroupPolicy(AddressableAssetGroup group, ResGroupRuleConfig.Delivery delivery)
+    private static void ApplyGroupPolicy(AddressableAssetGroup group, ResGroupRuleConfig.DirRule rule)
     {
         var schema = group.GetSchema<BundledAssetGroupSchema>();
         if (schema == null)
@@ -568,6 +573,7 @@ public static class ResGroupSyncer
         var update = group.GetSchema<ContentUpdateGroupSchema>();
         if (update == null)
             update = group.AddSchema<ContentUpdateGroupSchema>();
+        var delivery = rule.EffectiveDelivery;
         string location = delivery == ResGroupRuleConfig.Delivery.Remote ? "Remote" : "Local";
         if (schema.BuildPath.GetName(group.Settings) != location + ".BuildPath")
         {
@@ -579,7 +585,7 @@ public static class ResGroupSyncer
             schema.LoadPath.SetVariableByName(group.Settings, location + ".LoadPath");
             EditorUtility.SetDirty(schema);
         }
-        schema.BundleMode = BundledAssetGroupSchema.BundlePackingMode.PackTogether;
+        schema.BundleMode = rule.BundleMode;
         schema.BundleNaming = BundledAssetGroupSchema.BundleNamingStyle.AppendHash;
         update.StaticContent = delivery == ResGroupRuleConfig.Delivery.Local;
         schema.IncludeInBuild = true;
