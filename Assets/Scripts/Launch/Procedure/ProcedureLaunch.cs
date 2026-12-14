@@ -28,7 +28,7 @@ public class ProcedureLaunch : ProcedureBase
         
         var panel = LoadLoginPanel();
         _fsm.SetData(LaunchConfig.LaunchPanel, panel);
-        panel.SetTip("游戏启动中...", 0.1f);
+        panel.SetTip(LaunchConfig.TipStartingGame, 0.1f);
 
         ChangeTo<ProcedureVersionCheck>();
     }

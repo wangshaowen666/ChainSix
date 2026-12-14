@@ -21,6 +21,13 @@ public static class GameConfig
     public const string BattleCameraName = "BattleCamera";
     public const string TestCameraName = "TestCamera";
     
+    #region 加载提示
+
+    public const string TipLoadingGlobalConfig = "正在加载全局配置...";
+    public const string TipLoadingScene = "正在加载场景...";
+
+    #endregion
+
     // 登录服务器地址（本机调试用 localhost，真机/双端测试用局域网 IP：本机 WiFi en1 的 192.168.14.x 网段）
     public const string LoginServerUrl = "http://192.168.14.200:5049";
 }

@@ -1,6 +1,6 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Threading;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -23,7 +23,7 @@ public class ObjectPool<T> : IObjectPool where T : Object
     private readonly float _autoReleaseTime;
     private readonly int _maxCapacity;
 
-    private CancellationTokenSource _cancel;
+    private TimerMgr.TimerHandle _autoReleaseTimer;
 
 #if STATS_ON && UNITY_EDITOR
     private readonly Dictionary<string, ObjectPoolStats> _stats = new();
@@ -34,7 +34,7 @@ public class ObjectPool<T> : IObjectPool where T : Object
         _autoReleaseTime = autoReleaseTime;
         _maxCapacity = maxCapacity;
         if (autoReleaseTime > 0)
-            _cancel = CoreMgr.Timer.StartSecondDelay(autoReleaseTime, AutoReleaseObj);
+            _autoReleaseTimer = CoreMgr.Timer.StartRepeat((int)(autoReleaseTime * 1000f), AutoReleaseObj);
     }
 
     public T GetObj(string key)
@@ -82,7 +82,8 @@ public class ObjectPool<T> : IObjectPool where T : Object
 
     public void Release()
     {
-        CoreMgr.Timer.Stop(_cancel);
+        CoreMgr.Timer.Stop(_autoReleaseTimer);
+        _autoReleaseTimer = default;
 
         foreach (var (key, stack) in _freePool)
             while (stack.Count > 0)
@@ -130,9 +131,9 @@ public class ObjectPool<T> : IObjectPool where T : Object
                 _lastPutTime.Remove(key);
             }
         }
-        finally
+        catch (Exception error)
         {
-            _cancel = CoreMgr.Timer.StartSecondDelay(_autoReleaseTime, AutoReleaseObj);
+            Log.Error("对象池自动回收异常", error);
         }
     }
 

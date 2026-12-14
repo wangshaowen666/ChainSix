@@ -29,7 +29,7 @@ public class ProcedurePreload : ProcedureBase
     private async UniTaskVoid AsyncRun()
     {
         _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
-        _loginPanel.SetTip("正在加载全局配置...", .9f);
+        _loginPanel.SetTip(GameConfig.TipLoadingGlobalConfig, .9f);
         try
         {
             await GameMgr.DataTable.PreloadTableBytesAsync();

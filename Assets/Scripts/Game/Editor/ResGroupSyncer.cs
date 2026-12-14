@@ -175,7 +175,8 @@ public static class ResGroupSyncer
             report.infos.Add($"删除空组: {name}");
 
         report.hasChanges = changedGroups > 0 || edits.Count > 0 || plan.removals.Count > 0 ||
-                            plan.groupRemovals.Count > 0 || !settings.BuildRemoteCatalog;
+                            plan.groupRemovals.Count > 0 || !settings.BuildRemoteCatalog ||
+                            !settings.DisableCatalogUpdateOnStartup || settings.CatalogRequestsTimeout != LaunchConfig.CatalogRequestTimeoutSeconds;
         if (apply)
             ApplyPlan(settings, plan, edits, report.hasChanges);
         report.summary = $"资源分组{(apply ? "同步" : "预览")}完成: {plan.entries.Count} 条受管资源，{changedGroups} 个组策略变化，" +
@@ -449,14 +450,15 @@ public static class ResGroupSyncer
         var entries = plan.entries.Values.ToArray();
         var addresses = new HashSet<string>(entries.Select(entry => entry.address));
         var labels = new HashSet<string>(entries.SelectMany(entry => entry.labels));
-        foreach (string key in ProcedureResCheckAA.HomeDownloadKeys.Concat(ProcedureMain.BattleDownloadKeys)
-            .Append(LaunchConfig.HotEntryAddress))
+        var homeKeys = new HashSet<string>(LaunchConfig.PlayerDownloadKeys);
+        foreach (string key in homeKeys.Concat(ProcedureMain.BattleDownloadKeys))
         {
-            if (!addresses.Contains(key) && !labels.Contains(key))
+            // 程序集会按单个 TextAsset 加载，同名标签无法替代地址。
+            bool assembly = key == LaunchConfig.HotEntryAddress || LaunchConfig.AotAssemblies.Contains(key);
+            if (!addresses.Contains(key) && (assembly || !labels.Contains(key)))
                 report.errors.Add($"下载批次缺少资源入口: {key}。请检查资源文件是否存在并被收录。");
         }
 
-        var homeKeys = new HashSet<string>(ProcedureResCheckAA.HomeDownloadKeys) { LaunchConfig.HotEntryAddress };
         var homeEntries = entries.Where(entry => homeKeys.Contains(entry.address) || entry.labels.Any(homeKeys.Contains)).ToArray();
         var homePaths = homeEntries.Select(entry => entry.path)
             .Concat(EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path))
@@ -539,15 +541,16 @@ public static class ResGroupSyncer
 
     private static void EnsureGlobalSettings(AddressableAssetSettings settings)
     {
-        if (settings.BuildRemoteCatalog)
-            return;
-        settings.profileSettings.CreateValue("CatalogRemoteBuildPath", "[Remote.BuildPath]/catalog");
-        settings.profileSettings.CreateValue("CatalogRemoteLoadPath", "[Remote.LoadPath]/catalog");
-        settings.RemoteCatalogBuildPath.SetVariableByName(settings, "CatalogRemoteBuildPath");
-        settings.RemoteCatalogLoadPath.SetVariableByName(settings, "CatalogRemoteLoadPath");
-        settings.BuildRemoteCatalog = true;
+        if (!settings.BuildRemoteCatalog)
+        {
+            settings.profileSettings.CreateValue("CatalogRemoteBuildPath", "[Remote.BuildPath]/catalog");
+            settings.profileSettings.CreateValue("CatalogRemoteLoadPath", "[Remote.LoadPath]/catalog");
+            settings.RemoteCatalogBuildPath.SetVariableByName(settings, "CatalogRemoteBuildPath");
+            settings.RemoteCatalogLoadPath.SetVariableByName(settings, "CatalogRemoteLoadPath");
+            settings.BuildRemoteCatalog = true;
+        }
         settings.DisableCatalogUpdateOnStartup = true;
-        settings.CatalogRequestsTimeout = 5;
+        settings.CatalogRequestsTimeout = LaunchConfig.CatalogRequestTimeoutSeconds;
     }
 
     private static bool GroupNeedsUpdate(AddressableAssetGroup group, ResGroupRuleConfig.DirRule rule)
@@ -557,6 +560,8 @@ public static class ResGroupSyncer
         var delivery = rule.EffectiveDelivery;
         string location = delivery == ResGroupRuleConfig.Delivery.Remote ? "Remote" : "Local";
         return schema == null || update == null || schema.BundleMode != rule.BundleMode
+               || (delivery == ResGroupRuleConfig.Delivery.Remote &&
+                   (schema.Timeout != LaunchConfig.BundleRequestTimeoutSeconds || schema.RetryCount != LaunchConfig.BundleRetryCount))
                || update.StaticContent != (delivery == ResGroupRuleConfig.Delivery.Local)
                || schema.BuildPath.GetName(group.Settings) != location + ".BuildPath"
                || schema.LoadPath.GetName(group.Settings) != location + ".LoadPath"
@@ -584,6 +589,11 @@ public static class ResGroupSyncer
         {
             schema.LoadPath.SetVariableByName(group.Settings, location + ".LoadPath");
             EditorUtility.SetDirty(schema);
+        }
+        if (delivery == ResGroupRuleConfig.Delivery.Remote)
+        {
+            schema.Timeout = LaunchConfig.BundleRequestTimeoutSeconds;
+            schema.RetryCount = LaunchConfig.BundleRetryCount;
         }
         schema.BundleMode = rule.BundleMode;
         schema.BundleNaming = BundledAssetGroupSchema.BundleNamingStyle.AppendHash;

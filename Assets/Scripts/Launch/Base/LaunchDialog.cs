@@ -12,14 +12,14 @@ public sealed class LaunchDialog : MonoBehaviour
 
     private Action _retry;
 
-    public static void Show(string message, Action retry)
+    public static LaunchDialog Show(string message, Action retry)
     {
         var uiRoot = GameObject.Find(LaunchConfig.UIRoot);
         var prefab = Resources.Load<GameObject>(LaunchConfig.DialogPath);
         if (!uiRoot || !prefab || !prefab.TryGetComponent<LaunchDialog>(out var template))
         {
             Log.Error("加载启动提示弹窗失败：", message);
-            return;
+            return null;
         }
 
         var dialog = Object.Instantiate(template, uiRoot.transform);
@@ -27,6 +27,7 @@ public sealed class LaunchDialog : MonoBehaviour
         canvas.worldCamera = canvas.rootCanvas.worldCamera;
         dialog.messageText.text = message;
         dialog._retry = retry;
+        return dialog;
     }
 
     private void Awake()
@@ -37,9 +38,14 @@ public sealed class LaunchDialog : MonoBehaviour
     private void Retry()
     {
         var retry = _retry;
+        Close();
+        retry?.Invoke();
+    }
+
+    internal void Close()
+    {
         _retry = null;
         gameObject.SetActive(false);
         Destroy(gameObject);
-        retry?.Invoke();
     }
 }

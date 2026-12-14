@@ -39,12 +39,12 @@ public class ProcedureChangeScene : ProcedureBase
         var firstLoad = string.IsNullOrEmpty(_curScene);
         var launchPanel = firstLoad ? _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel) : null;
         if (launchPanel)
-            launchPanel.SetTip("正在加载场景...", .9f);
+            launchPanel.SetTip(GameConfig.TipLoadingScene, .9f);
         if (!firstLoad)
             GameMgr.UI.PanelOn(DPnlId.LoadingPanel);
 
         var loaded = await CoreMgr.Res.LoadSceneAsync(nm, launchPanel ? progress =>
-            launchPanel.SetTip("正在加载场景...", .9f + .09f * progress) : null);
+            launchPanel.SetTip(GameConfig.TipLoadingScene, .9f + .09f * progress) : null);
         if (!firstLoad)
             GameMgr.UI.PanelOff(DPnlId.LoadingPanel);
 

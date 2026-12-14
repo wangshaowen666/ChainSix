@@ -33,6 +33,7 @@ public class ProcedureMain : ProcedureBase
     public override void OnExit()
     {
         _download?.Cancel();
+        _download = null;
         base.OnExit();
         GameMgr.Event.UnRegister<BattleMode>(GameEvent.ProcedureExitMain, RunProcedure);
         GameMgr.UI.PanelOff(DPnlId.MainPanel);
@@ -48,16 +49,20 @@ public class ProcedureMain : ProcedureBase
     {
         var panel = GameMgr.UI.HasPanel(DPnlId.MainPanel) as MainPanel;
         using var download = new CancellationTokenSource();
-        using var timeout = download.CancelAfterSlim(TimeSpan.FromSeconds(90), DelayType.Realtime);
         _download = download;
         try
         {
             panel?.SetStatus("正在准备战斗...");
-            await ContentDownloader.DownloadAsync(BattleDownloadKeys, (done, total) =>
+            int lastPercent = -1;
+            await AddressableHelper.DownloadAsync(BattleDownloadKeys, LaunchConfig.DownloadStallTimeoutSeconds, (done, total) =>
             {
-                if (total > 0)
-                    panel?.SetStatus($"下载战斗资源 {done * 100d / total:F0}%");
+                if (total <= 0) return;
+                int percent = (int)(done * 100d / total);
+                if (lastPercent == percent) return;
+                lastPercent = percent;
+                panel?.SetStatus($"下载战斗资源 {percent}%");
             }, download.Token);
+            download.Token.ThrowIfCancellationRequested();
             await GameMgr.DataTable.PreloadSixLineAsync();
             download.Token.ThrowIfCancellationRequested();
             _fsm.SetData(ProcedureKey.BattleMode, mode);
@@ -66,14 +71,15 @@ public class ProcedureMain : ProcedureBase
         }
         catch (Exception error)
         {
-            if (_fsm.CurState != this)
+            if (download.IsCancellationRequested || _fsm.CurState != this)
                 return;
             panel?.SetStatus("战斗资源加载失败，请再次选择模式重试");
             Log.Warning("战斗资源准备失败", error);
         }
         finally
         {
-            _download = null;
+            if (_download == download)
+                _download = null;
         }
     }
 }

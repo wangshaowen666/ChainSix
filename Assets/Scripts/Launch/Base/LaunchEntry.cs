@@ -26,7 +26,7 @@ public class LaunchEntry : MonoBehaviour
     {
         CoreMgr.Procedure.AddProcedure(new ProcedureLaunch());
         CoreMgr.Procedure.AddProcedure(new ProcedureVersionCheck());
-        CoreMgr.Procedure.AddProcedure(new ProcedureResCheckAA());
+        CoreMgr.Procedure.AddProcedure(new ProcedureResCheck());
         CoreMgr.Procedure.AddProcedure(new ProcedureLoadDll());
         
         CoreMgr.Procedure.ChangeProcedure<ProcedureLaunch>();

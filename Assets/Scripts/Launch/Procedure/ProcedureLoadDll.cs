@@ -46,7 +46,7 @@ public class ProcedureLoadDll : ProcedureBase
             while (inner is TargetInvocationException && inner.InnerException != null)
                 inner = inner.InnerException;
             Log.Error("加载热更DLL出错:", inner.GetType().Name, inner.Message, "\n", inner.StackTrace);
-            _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel)?.SetTip("启动失败，请重新打开游戏", 0);
+            _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel)?.SetTip(LaunchConfig.TipStartupFailed, 0);
         }
     }
 

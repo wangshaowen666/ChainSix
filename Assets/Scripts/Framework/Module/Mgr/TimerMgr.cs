@@ -11,272 +11,154 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
+/// <summary>在 Unity 主线程创建和停止计时器，回调由 PlayerLoop 调用。</summary>
 public class TimerMgr : ManagerBase
 {
-    private readonly HashSet<CancellationTokenSource> _activeCts = new();
-    private readonly object _ctsLock = new();
-
-    #region 延迟执行
-
-    /// <summary>
-    /// 延迟指定毫秒后执行
-    /// </summary>
-    /// <param name="delayMs">延迟毫秒</param>
-    /// <param name="action">回调</param>
-    /// <param name="linkedToken">绑定外部取消源（如UI销毁自动取消，传入this.GetCancellationTokenOnDestroy()）</param>
-    /// <param name="ignoreTimeScale">是否忽略时间缩放</param>
-    /// <param name="inMainThread">是否在主线程执行回调，false则在子线程执行（适用于纯计算/数据解析）</param>
-    public CancellationTokenSource StartDelay(int delayMs, Action action,
-        CancellationToken linkedToken = default, bool ignoreTimeScale = false, bool inMainThread = true)
+    public readonly struct TimerHandle
     {
-        var cts = CreateCts(linkedToken);
-        lock (_ctsLock) _activeCts.Add(cts);
-        DelayRun(delayMs, action, cts.Token, ignoreTimeScale, inMainThread, cts).Forget();
-        return cts;
+        internal CancellationTokenSource Source { get; }
+
+        internal TimerHandle(CancellationTokenSource source)
+        {
+            Source = source;
+        }
     }
 
-    /// <summary>
-    /// 延迟指定秒后执行，推荐使用StartDelay毫秒方法，少一点运算量
-    /// </summary>
-    public CancellationTokenSource StartSecondDelay(float delaySd, Action action,
-        CancellationToken linkedToken = default, bool ignoreTimeScale = false, bool inMainThread = true)
+    private readonly HashSet<CancellationTokenSource> _activeTimers = new();
+
+    public TimerHandle StartDelay(int delayMs, Action action,
+        CancellationToken linkedToken = default, bool ignoreTimeScale = false)
     {
-        return StartDelay((int)(delaySd * 1000f), action, linkedToken, ignoreTimeScale, inMainThread);
+        return StartTimer(delayMs, action, 1, false, linkedToken, ignoreTimeScale, inFrames: false);
     }
 
-    /// <summary>
-    /// 延迟指定帧后执行
-    /// </summary>
-    public CancellationTokenSource StartFrameDelay(int delayFrame, Action action,
-        CancellationToken linkedToken = default, bool inMainThread = true)
+    public TimerHandle StartSecondDelay(float delaySd, Action action,
+        CancellationToken linkedToken = default, bool ignoreTimeScale = false)
     {
-        var cts = CreateCts(linkedToken);
-        lock (_ctsLock) _activeCts.Add(cts);
-        FrameDelayRun(delayFrame, action, cts.Token, inMainThread, cts).Forget();
-        return cts;
+        float delayMs = delaySd * 1000f;
+        if (float.IsNaN(delayMs) || delayMs < 0 || (double)delayMs > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(delaySd));
+
+        return StartDelay((int)delayMs, action, linkedToken, ignoreTimeScale);
     }
 
-    #endregion
-
-    #region 重复执行
-
-    /// <summary>
-    /// 间隔指定毫秒重复执行
-    /// </summary>
-    /// <param name="intervalMs">间隔毫秒</param>
-    /// <param name="action">回调</param>
-    /// <param name="repeatCount">重复次数，-1为无限</param>
-    /// <param name="isImmediately">是否立即执行一次</param>
-    /// <param name="linkedToken">绑定外部取消源</param>
-    /// <param name="ignoreTimeScale">是否忽略时间缩放</param>
-    /// <param name="inMainThread">是否在主线程执行回调，false则在子线程执行</param>
-    public CancellationTokenSource StartRepeat(int intervalMs, Action action, int repeatCount = -1,
-        bool isImmediately = false, CancellationToken linkedToken = default,
-        bool ignoreTimeScale = false, bool inMainThread = true)
+    public TimerHandle StartFrameDelay(int delayFrame, Action action, CancellationToken linkedToken = default)
     {
-        var cts = CreateCts(linkedToken);
-        lock (_ctsLock) _activeCts.Add(cts);
-        RepeatRun(intervalMs, action, repeatCount, isImmediately, cts.Token, ignoreTimeScale, inMainThread, cts).Forget();
-        return cts;
+        return StartTimer(delayFrame, action, 1, false, linkedToken, ignoreTimeScale: false, inFrames: true);
     }
 
-    /// <summary>
-    /// 间隔指定帧重复执行
-    /// </summary>
-    public CancellationTokenSource StartFrameRepeat(int intervalFrame, Action action, int repeatCount = -1,
-        bool isImmediately = false, CancellationToken linkedToken = default, bool inMainThread = true)
+    /// <param name="repeatCount">执行次数，-1 表示无限次，立即执行计入次数。</param>
+    public TimerHandle StartRepeat(int intervalMs, Action action, int repeatCount = -1,
+        bool isImmediately = false, CancellationToken linkedToken = default, bool ignoreTimeScale = false)
     {
-        var cts = CreateCts(linkedToken);
-        lock (_ctsLock) _activeCts.Add(cts);
-        FrameRepeatRun(intervalFrame, action, repeatCount, isImmediately, cts.Token, inMainThread, cts).Forget();
-        return cts;
+        return StartTimer(intervalMs, action, repeatCount, isImmediately, linkedToken, ignoreTimeScale, inFrames: false);
     }
 
-    #endregion
-
-    #region 取消
-
-    /// <summary>
-    /// 取消指定计时
-    /// </summary>
-    public void Stop(CancellationTokenSource cts)
+    /// <param name="repeatCount">执行次数，-1 表示无限次，立即执行计入次数。</param>
+    public TimerHandle StartFrameRepeat(int intervalFrame, Action action, int repeatCount = -1,
+        bool isImmediately = false, CancellationToken linkedToken = default)
     {
-        if (cts == null) return;
-        cts.Cancel();
-        cts.Dispose();
-        lock (_ctsLock) _activeCts.Remove(cts);
+        return StartTimer(intervalFrame, action, repeatCount, isImmediately, linkedToken, ignoreTimeScale: false, inFrames: true);
     }
 
-    /// <summary>
-    /// 取消所有计时
-    /// </summary>
+    public void Stop(TimerHandle handle)
+    {
+        var source = handle.Source;
+        if (source == null)
+            return;
+
+        EnsureMainThread();
+        if (_activeTimers.Remove(source))
+            Cancel(source);
+    }
+
     public void StopAll()
     {
-        List<CancellationTokenSource> snapshot;
-        lock (_ctsLock)
-        {
-            snapshot = new List<CancellationTokenSource>(_activeCts);
-            _activeCts.Clear();
-        }
-        foreach (var cts in snapshot)
-        {
-            cts.Cancel();
-            cts.Dispose();
-        }
+        EnsureMainThread();
+        if (_activeTimers.Count == 0)
+            return;
+
+        var timers = new List<CancellationTokenSource>(_activeTimers);
+        _activeTimers.Clear();
+        foreach (var source in timers)
+            Cancel(source);
     }
 
-    #endregion
-
-    private CancellationTokenSource CreateCts(CancellationToken linkedToken)
+    private TimerHandle StartTimer(int interval, Action action, int repeatCount, bool isImmediately,
+        CancellationToken linkedToken, bool ignoreTimeScale, bool inFrames)
     {
-        return linkedToken.CanBeCanceled
+        EnsureMainThread();
+        if (action == null)
+            throw new ArgumentNullException(nameof(action));
+        if (interval < 0)
+            throw new ArgumentOutOfRangeException(nameof(interval));
+        if (repeatCount < -1)
+            throw new ArgumentOutOfRangeException(nameof(repeatCount));
+        if (repeatCount == 0 || linkedToken.IsCancellationRequested)
+            return default;
+
+        var source = linkedToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(linkedToken)
             : new CancellationTokenSource();
+        _activeTimers.Add(source);
+        RunTimer(source, interval, action, repeatCount, isImmediately, ignoreTimeScale, inFrames).Forget();
+        return new TimerHandle(source);
     }
 
-    private void RemoveCts(CancellationTokenSource cts)
+    private async UniTaskVoid RunTimer(CancellationTokenSource source, int interval, Action action,
+        int repeatCount, bool isImmediately, bool ignoreTimeScale, bool inFrames)
     {
-        lock (_ctsLock) _activeCts.Remove(cts);
-    }
-
-    #region 内部实现
-
-    private async UniTaskVoid DelayRun(int delayMs, Action action, CancellationToken token,
-        bool ignoreTimeScale, bool inMainThread, CancellationTokenSource cts)
-    {
+        var token = source.Token;
         try
         {
-            await UniTask.Delay(delayMs, ignoreTimeScale, cancellationToken: token);
+            bool waitBeforeCallback = !isImmediately;
+            while (repeatCount != 0 && !token.IsCancellationRequested)
+            {
+                if (waitBeforeCallback)
+                {
+                    if (inFrames)
+                        await UniTask.DelayFrame(interval, cancellationToken: token);
+                    else
+                        await UniTask.Delay(interval, ignoreTimeScale, cancellationToken: token);
+                }
 
-            if (!inMainThread)
-                await UniTask.SwitchToThreadPool();
+                if (token.IsCancellationRequested)
+                    break;
 
-            action.Invoke();
+                action();
+                if (repeatCount > 0)
+                    repeatCount--;
+                waitBeforeCallback = true;
+            }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception e)
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
         {
-            Log.Error("定时器执行异常", e);
+            Log.Error("定时器执行异常", error);
         }
         finally
         {
-            if (!inMainThread)
-            {
-                try { await UniTask.SwitchToMainThread(); } catch { }
-            }
-            RemoveCts(cts);
+            // 等等待项结束后再释放取消源，开始和停止入口都走同一个清理点。
+            _activeTimers.Remove(source);
+            source.Dispose();
         }
     }
 
-    private async UniTaskVoid FrameDelayRun(int delayFrame, Action action, CancellationToken token,
-        bool inMainThread, CancellationTokenSource cts)
+    private static void Cancel(CancellationTokenSource source)
     {
         try
         {
-            await UniTask.DelayFrame(delayFrame, cancellationToken: token);
-
-            if (!inMainThread)
-                await UniTask.SwitchToThreadPool();
-
-            action.Invoke();
+            source.Cancel();
         }
-        catch (OperationCanceledException) { }
-        catch (Exception e)
+        catch (Exception error)
         {
-            Log.Error("定时器执行异常", e);
-        }
-        finally
-        {
-            if (!inMainThread)
-            {
-                try { await UniTask.SwitchToMainThread(); } catch { }
-            }
-            RemoveCts(cts);
+            Log.Error("定时器取消异常", error);
         }
     }
 
-    private async UniTaskVoid RepeatRun(int intervalMs, Action action, int repeatCount,
-        bool isImmediately, CancellationToken token, bool ignoreTimeScale, bool inMainThread,
-        CancellationTokenSource cts)
+    private static void EnsureMainThread()
     {
-        try
-        {
-            int count = 0;
-            if (isImmediately)
-            {
-                if (!inMainThread)
-                    await UniTask.SwitchToThreadPool();
-                count++;
-                action.Invoke();
-            }
-
-            while (!token.IsCancellationRequested && (repeatCount == -1 || count < repeatCount))
-            {
-                await UniTask.Delay(intervalMs, ignoreTimeScale, cancellationToken: token);
-                if (token.IsCancellationRequested) break;
-
-                if (!inMainThread)
-                    await UniTask.SwitchToThreadPool();
-
-                count++;
-                action.Invoke();
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception e)
-        {
-            Log.Error("定时器执行异常", e);
-        }
-        finally
-        {
-            if (!inMainThread)
-            {
-                try { await UniTask.SwitchToMainThread(); } catch { }
-            }
-            RemoveCts(cts);
-        }
+        if (!PlayerLoopHelper.IsMainThread)
+            throw new InvalidOperationException("TimerMgr 只能在 Unity 主线程创建和停止计时器");
     }
-
-    private async UniTaskVoid FrameRepeatRun(int intervalFrame, Action action, int repeatCount,
-        bool isImmediately, CancellationToken token, bool inMainThread, CancellationTokenSource cts)
-    {
-        try
-        {
-            int count = 0;
-            if (isImmediately)
-            {
-                if (!inMainThread)
-                    await UniTask.SwitchToThreadPool();
-                count++;
-                action.Invoke();
-            }
-
-            while (!token.IsCancellationRequested && (repeatCount == -1 || count < repeatCount))
-            {
-                await UniTask.DelayFrame(intervalFrame, cancellationToken: token);
-                if (token.IsCancellationRequested) break;
-
-                if (!inMainThread)
-                    await UniTask.SwitchToThreadPool();
-
-                count++;
-                action.Invoke();
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception e)
-        {
-            Log.Error("定时器执行异常", e);
-        }
-        finally
-        {
-            if (!inMainThread)
-            {
-                try { await UniTask.SwitchToMainThread(); } catch { }
-            }
-            RemoveCts(cts);
-        }
-    }
-
-    #endregion
 }

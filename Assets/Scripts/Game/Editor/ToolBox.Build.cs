@@ -66,9 +66,7 @@ public partial class ToolBox
                 ResBundleRelease.ValidateLayout(settings, statePath);
             }
 
-            if (!SyncResGroups(false, contentUpdate))
-                return;
-
+            // 首次构建前，受校验的热更程序集和 AOT 文件可能尚未生成。
             PrepareDll(contentUpdate, statePath);
             if (!SyncResGroups(true, contentUpdate))
                 return;
