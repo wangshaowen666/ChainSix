@@ -8,41 +8,34 @@
 
 using System;
 using System.Diagnostics;
-using UnityEngine;
+using System.IO;
 
 public static class ShellUtil 
 {
     public static string Run(string scriptPath)
     {
-        ProcessStartInfo psi = new ProcessStartInfo();
-        psi.FileName = "/bin/sh"; // Linux/macOS使用sh，Windows可用powershell
-        psi.Arguments = scriptPath;
-        psi.UseShellExecute = false;
-        psi.RedirectStandardOutput = true;
-        psi.RedirectStandardError = true;
-        
-        Process process = Process.Start(psi);
+        // Luban 和 Proto 脚本依赖 Bash，项目路径中也可能包含空格。
+        var startInfo = new ProcessStartInfo("/bin/bash", "\"" + Path.GetFullPath(scriptPath).Replace("\"", "\\\"") + "\"")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        using var process = Process.Start(startInfo);
+        // 同时读取两个管道，避免大量错误输出填满缓冲区后互相等待。
+        var errors = process.StandardError.ReadToEndAsync();
         string output = process.StandardOutput.ReadToEnd();
-        string error = process.StandardError.ReadToEnd();
-        
         process.WaitForExit();
-
-        string ret = "";
-        if (!string.IsNullOrEmpty(output))
-        {
-            Log.Info("Shell Output: " + output);
-            ret = output;
-        }
-
-        if (!string.IsNullOrEmpty(error))
-        {
-            Log.Error("Shell Error: " + error);
-            ret = error;
-        }
-        
-        return ret;
+        string error = errors.GetAwaiter().GetResult();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"{Path.GetFileName(scriptPath)} 执行失败（{process.ExitCode}）\n{output}\n{error}");
+        if (!string.IsNullOrWhiteSpace(error))
+            Log.Warning(error);
+        if (!string.IsNullOrWhiteSpace(output))
+            Log.Info(output);
+        return output;
     }
-    
+
     public static void RunWithArgs(string scriptPath, string[] args)
     {
         string arguments = scriptPath;
@@ -59,6 +52,6 @@ public static class ShellUtil
         string output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
     
-        UnityEngine.Debug.Log(output);
+        Log.Info(output);
     }
 }

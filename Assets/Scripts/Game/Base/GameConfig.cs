@@ -7,9 +7,9 @@
  */
 
 using System;
-using UnityEngine;
+using System.Collections.Generic;
 
-public static class GameConfig 
+public static class GameConfig
 {
     // 游戏内场景
     public const string MainScene = "Main";
@@ -21,6 +21,19 @@ public static class GameConfig
     public const string BattleCameraName = "BattleCamera";
     public const string TestCameraName = "TestCamera";
     
+    public static readonly IReadOnlyList<string> SixLineDownloadKeys = Array.AsReadOnly(new[]
+    {
+        BattleScene, nameof(BattlePanel), SixLineHud.AtlasAddress
+    });
+
+#if UNITY_EDITOR
+    // 可选资源只参与提前依赖检查，缺失时不阻止进入玩法。
+    public static readonly (string Name, IReadOnlyList<string> RequiredKeys, IReadOnlyList<string> OptionalKeys)[] ResourceBatches =
+    {
+        ("六连珠", SixLineDownloadKeys, new[] { SixLineHud.BackgroundAddress })
+    };
+#endif
+
     #region 加载提示
 
     public const string TipLoadingDataTables = "正在加载配置表...";

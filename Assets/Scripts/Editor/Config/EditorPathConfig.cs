@@ -1,12 +1,11 @@
 /*--------------------------------------------------------------
- * File: BuildConfig.cs
+ * File: EditorPathConfig.cs
  * Author: Wsw
  * Feedback: 614270423@qq.com
  * Time: 2026/01/12 11:00:00 
  *--------------------------------------------------------------
  */
 
-using System.Collections.Generic;
 using UnityEngine;
 using Sirenix.OdinInspector;
 
@@ -25,11 +24,17 @@ public class EditorPathConfig : ScriptableObject
     [FolderPath(AbsolutePath = true)]
     public string dllTargetPath = "";
     
-    [Title("excel导表工具路径")]
+    [Title("业务脚本目录")]
+    [Tooltip("导表和导协议时在此目录下按文件名查找生成代码及注册脚本。")]
+    [FolderPath(RequireExistingPath = true)]
+    public string gameScriptRoot = "Assets/Scripts/Game";
+
+    [Title("Luban 导表脚本")]
     [FilePath(AbsolutePath = true)]
     public string excelShellPath = "";
     
-    [Title("proto导入工具路径")]
+    [Title("Proto 导出脚本（可选）")]
+    [Tooltip("未配置脚本时，工具箱隐藏导 Proto 按钮。")]
     [FilePath(AbsolutePath = true)]
     public string protoShellPath = "";
 }

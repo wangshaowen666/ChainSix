@@ -69,5 +69,5 @@ fi
 echo "完成！客户端代码已生成到 $CLIENT_OUT"
 echo "注意：服务器端代码由 GameServer build 时自动生成，无需手动处理"
 
-# 成功标记：ToolBox.ImportProto 通过它判断导 proto 成功（ShellUtil 不返回 exit code）
+# 保留供外部工具识别的成功标记，ToolBox 通过脚本退出码判断执行结果。
 echo "[PROTO_OK]"

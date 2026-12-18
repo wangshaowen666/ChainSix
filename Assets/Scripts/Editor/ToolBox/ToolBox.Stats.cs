@@ -114,7 +114,10 @@ public partial class ToolBox
     {
         try
         {
-            string[] guids = AssetDatabase.FindAssets("t:Shader", new[] { "Assets/Res/Common/Shader" });
+            string root = resGroupRuleConfig?.resourceRoot?.Trim().Replace('\\', '/').TrimEnd('/');
+            if (string.IsNullOrEmpty(root) || !root.StartsWith("Assets/", StringComparison.Ordinal) || !AssetDatabase.IsValidFolder(root))
+                throw new DirectoryNotFoundException($"请检查资源根目录：{root}");
+            string[] guids = AssetDatabase.FindAssets("t:Shader", new[] { root });
             var data = new List<string> { "Shader名称,变体数量" };
 
             int shaderCount = 0;

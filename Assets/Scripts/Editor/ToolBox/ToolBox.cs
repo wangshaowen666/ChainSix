@@ -1,5 +1,5 @@
 /*--------------------------------------------------------------
- * File: AssetBundleTool.cs
+ * File: ToolBox.cs
  * Author: Wsw
  * Feedback: 614270423@qq.com
  * Time: 2025/12/26 10:51:41 
@@ -104,28 +104,12 @@ public partial class ToolBox : OdinEditorWindow
     }
     protected override void OnEnable()
     {
-        if (editorPathConfig ==null)
-        {
-            string[] guids = AssetDatabase.FindAssets("t:EditorPathConfig");
-            if (guids.Length > 0)
-            {
-                string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                editorPathConfig = AssetDatabase.LoadAssetAtPath<EditorPathConfig>(path);
-            }
-            else
-            {
-                // 创建默认配置文件
-                editorPathConfig = CreateInstance<EditorPathConfig>();
-                AssetDatabase.CreateAsset(editorPathConfig, "Assets/Res/Config/EditorPathConfig.asset");
-                AssetDatabase.SaveAssets();
-            }
-        }
+        if (editorPathConfig == null)
+            editorPathConfig = EditorConfigAsset.Load<EditorPathConfig>(createIfMissing: true);
 
         if (resGroupRuleConfig == null)
             resGroupRuleConfig = ResGroupRuleConfig.LoadOrCreate();
     }
-    
-    //[OnInspectorGUI] private void Space1() { GUILayout.Space(20); }
     
     private string Test()
     {

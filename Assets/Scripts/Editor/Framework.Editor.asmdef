@@ -1,10 +1,13 @@
 {
-    "name": "FrameworkEditor",
+    "name": "Framework.Editor",
     "rootNamespace": "",
     "references": [
-        "GUID:24248ba87ffaf463ab22492ca837fdba",
-        "GUID:2373f786d14518f44b0f475db77ba4de",
-        "GUID:69448af7b92c7f342b298e06a37122aa"
+        "Framework",
+        "Launch",
+        "HybridCLR.Editor",
+        "Unity.Addressables.Editor",
+        "Unity.Addressables",
+        "Unity.ResourceManager"
     ],
     "includePlatforms": [
         "Editor"
@@ -13,7 +16,7 @@
     "allowUnsafeCode": false,
     "overrideReferences": false,
     "precompiledReferences": [],
-    "autoReferenced": false,
+    "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [],
     "noEngineReferences": false

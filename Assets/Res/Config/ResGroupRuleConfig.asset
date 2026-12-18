@@ -12,6 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 59cc9f0835401484fa1575eb2760456c, type: 3}
   m_Name: ResGroupRuleConfig
   m_EditorClassIdentifier: 
+  resourceRoot: Assets/Res
+  catalogRequestTimeoutSeconds: 5
+  bundleRequestTimeoutSeconds: 10
+  bundleRetryCount: 1
   dirRules:
   - dir: Assets/Res/Dll
     group: DLL

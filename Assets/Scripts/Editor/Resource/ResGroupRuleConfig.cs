@@ -9,7 +9,6 @@
 using System;
 using System.Collections.Generic;
 using Sirenix.OdinInspector;
-using UnityEditor;
 using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEngine;
 
@@ -17,11 +16,11 @@ public class ResGroupRuleConfig : ScriptableObject
 {
     public enum Delivery
     {
-        Remote = 2,
-        Local = 1
+        [LabelText("远程")] Remote = 2,
+        [LabelText("本地")] Local = 1
     }
 
-    [Serializable, InlineProperty, HideLabel]
+    [Serializable]
     public class DirRule
     {
         private const string RemotePrefix = "Remote_";
@@ -30,15 +29,17 @@ public class ResGroupRuleConfig : ScriptableObject
         [LabelText("资源目录")]
         [FolderPath(RequireExistingPath = true)]
         public string dir;
-        [HideIf(nameof(subfolderAsGroup))]
+
         [LabelText("目标组")]
         [Tooltip("填写组名，交付前缀自动生成。")]
         public string group;
+
         [LabelText("按子目录拆组")] public bool subfolderAsGroup;
-        [LabelText("交付位置")] public Delivery delivery = Delivery.Remote;
-        [LabelText("每个资源单独打包")] public bool packSeparately;
-        [LabelText("标签（逗号分隔）")]
-        [Tooltip("命中这条规则的资源都会使用这些 Addressables 标签。")]
+        [LabelText("交付位置"), EnumToggleButtons] public Delivery delivery = Delivery.Remote;
+        [LabelText("逐个打包")] public bool packSeparately;
+
+        [LabelText("资源标签")]
+        [Tooltip("多个标签用逗号分隔，应用于本规则收录的所有资源。")]
         public string labels;
 
         // 旧配置中的 Auto 序列化为 0，按新的默认值交付。
@@ -62,9 +63,24 @@ public class ResGroupRuleConfig : ScriptableObject
         }
     }
 
-    [PropertyOrder(-10)]
-    [InfoBox("资源地址取文件名，去掉最后一层扩展名。同名资源会在预览时提示。")]
+    [LabelText("资源根目录"), FolderPath(RequireExistingPath = true)]
+    [Tooltip("只管理该目录下的资源。更换根目录后，原目录中未迁移的条目会保留。")]
+    public string resourceRoot = "Assets/Res";
+
+    [Title("网络请求配置"), LabelText("Catalog 请求超时（秒）"), MinValue(0)]
+    [Tooltip("0 表示不超时。写入随主包发布的 Addressables 初始化设置。")]
+    public int catalogRequestTimeoutSeconds = 5;
+
+    [LabelText("Bundle 请求超时（秒）"), MinValue(0), MaxValue(short.MaxValue)]
+    [Tooltip("单个远端 Bundle 连续未收到数据的超时时间，0 表示不超时。")]
+    public int bundleRequestTimeoutSeconds = 10;
+
+    [LabelText("Bundle 失败重试次数"), MinValue(0), MaxValue(128)]
+    public int bundleRetryCount = 1;
+
+    [Title("资源收集")]
     [LabelText("目录收集（按顺序匹配）")]
+    [Tooltip("拖动调整优先级，先匹配的规则生效。资源地址取文件名并去掉最后一层扩展名，同名资源会在预览时提示。")]
     [ListDrawerSettings(DraggableItems = true, ShowItemCount = true, DefaultExpandedState = true,
         NumberOfItemsPerPage = 12)]
     public List<DirRule> dirRules = new List<DirRule>();
@@ -73,41 +89,21 @@ public class ResGroupRuleConfig : ScriptableObject
     [Tooltip("忽略该路径及其子目录，保留现有条目。")]
     public List<string> ignorePaths = new List<string>();
 
-    public const string AssetPath = "Assets/Res/Config/ResGroupRuleConfig.asset";
+    public const string AssetPath = EditorConfigAsset.Folder + "/" + nameof(ResGroupRuleConfig) + ".asset";
     public const string ContentUpdateGroupPrefix = "Remote_ContentUpdate";
 
-    public static ResGroupRuleConfig Load()
+    internal bool BundleRequestsChanged(BundledAssetGroupSchema schema)
     {
-        var config = AssetDatabase.LoadAssetAtPath<ResGroupRuleConfig>(AssetPath);
-        if (config != null)
-            return config;
-
-        string[] guids = AssetDatabase.FindAssets("t:ResGroupRuleConfig");
-        return guids.Length == 1
-            ? AssetDatabase.LoadAssetAtPath<ResGroupRuleConfig>(AssetDatabase.GUIDToAssetPath(guids[0]))
-            : null;
+        return schema.Timeout != bundleRequestTimeoutSeconds || schema.RetryCount != bundleRetryCount;
     }
 
-    public static ResGroupRuleConfig LoadOrCreate()
+    internal void ApplyBundleRequests(BundledAssetGroupSchema schema)
     {
-        var config = Load();
-        if (config != null || AssetDatabase.FindAssets("t:ResGroupRuleConfig").Length > 0)
-            return config;
-
-        config = CreateInstance<ResGroupRuleConfig>();
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/Dll", group = "Code_Game", packSeparately = true });
-        config.dirRules.Add(new DirRule
-        {
-            dir = "Assets/Res/LubanData/Bin", group = "DataTable", labels = LaunchConfig.DataTableLabel
-        });
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/Scenes", group = "Scene" });
-        config.dirRules.Add(new DirRule { dir = "Assets/Res/UI", subfolderAsGroup = true });
-        config.ignorePaths.Add("Assets/Res/LubanData/Json");
-        config.ignorePaths.Add("Assets/Res/Config");
-        config.ignorePaths.Add("Assets/Res/Scenes/Launch.scene");
-        config.ignorePaths.Add("Assets/Res/UI/BattlePanel/Sprites");
-        AssetDatabase.CreateAsset(config, AssetPath);
-        AssetDatabase.SaveAssets();
-        return config;
+        schema.Timeout = bundleRequestTimeoutSeconds;
+        schema.RetryCount = bundleRetryCount;
     }
+
+    public static ResGroupRuleConfig Load() => EditorConfigAsset.Load<ResGroupRuleConfig>();
+
+    public static ResGroupRuleConfig LoadOrCreate() => EditorConfigAsset.Load<ResGroupRuleConfig>(createIfMissing: true);
 }

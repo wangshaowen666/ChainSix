@@ -18,7 +18,6 @@ using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 
 public static class ResGroupSyncer
 {
-    private const string ResRoot = "Assets/Res";
     private const string BuiltInGroupName = "Built In Data";
     private const int MaxReportLines = 40;
 
@@ -32,13 +31,32 @@ public static class ResGroupSyncer
         public bool success => errors.Count == 0;
     }
 
-    private class DesiredEntry
+    // 项目校验只读取本次计划，预览、同步、构建和 CI 共用同一入口。
+    public static event Action<IReadOnlyCollection<PlannedEntry>, SyncReport> ValidateEntries;
+
+    public sealed class PlannedEntry
     {
-        public string guid;
-        public string path;
-        public string group;
-        public string address;
-        public List<string> labels;
+        public readonly string guid;
+        public readonly string path;
+        public readonly string group;
+        public readonly string address;
+        public readonly IReadOnlyList<string> labels;
+        public readonly (string group, bool scene, string guid) bundleKey;
+
+        internal PlannedEntry(string guid, string path, string group, string address, IReadOnlyList<string> labels, bool packSeparately)
+        {
+            this.guid = guid;
+            this.path = path;
+            this.group = group;
+            this.address = address;
+            this.labels = labels;
+
+            // PackTogether 仍会把场景和普通资源打进不同 Bundle。
+            string extension = Path.GetExtension(path);
+            bool scene = extension.Equals(".unity", StringComparison.OrdinalIgnoreCase) ||
+                         extension.Equals(".scene", StringComparison.OrdinalIgnoreCase);
+            bundleKey = (group, scene, packSeparately ? guid : null);
+        }
     }
 
     private class DirectoryRule
@@ -46,12 +64,12 @@ public static class ResGroupSyncer
         public int index;
         public string path;
         public ResGroupRuleConfig.DirRule source;
-        public List<string> labels;
+        public IReadOnlyList<string> labels;
     }
 
     private class SyncPlan
     {
-        public readonly Dictionary<string, DesiredEntry> entries = new Dictionary<string, DesiredEntry>();
+        public readonly Dictionary<string, PlannedEntry> entries = new Dictionary<string, PlannedEntry>();
         public readonly Dictionary<string, ResGroupRuleConfig.DirRule> groups = new Dictionary<string, ResGroupRuleConfig.DirRule>();
         public readonly Dictionary<string, AddressableAssetGroup> existingGroups = new Dictionary<string, AddressableAssetGroup>();
         public readonly Dictionary<string, AddressableAssetEntry> existingEntries = new Dictionary<string, AddressableAssetEntry>();
@@ -139,13 +157,20 @@ public static class ResGroupSyncer
         }
 
         int changedGroups = 0;
+        int changedRequests = 0;
         foreach (var pair in plan.groups.OrderBy(item => item.Key, StringComparer.Ordinal))
         {
             plan.existingGroups.TryGetValue(pair.Key, out var group);
-            if (group == null || GroupNeedsUpdate(group, pair.Value))
+            if (group == null || GroupLayoutChanged(group, pair.Value))
             {
                 changedGroups++;
                 report.infos.Add($"{(group == null ? "创建组" : "更新组策略")}: {pair.Key} / {pair.Value.EffectiveDelivery} / {pair.Value.BundleMode}");
+            }
+            else if (pair.Value.EffectiveDelivery == ResGroupRuleConfig.Delivery.Remote &&
+                     config.BundleRequestsChanged(group.GetSchema<BundledAssetGroupSchema>()))
+            {
+                changedRequests++;
+                report.infos.Add($"更新远端请求参数: {pair.Key} / 超时 {config.bundleRequestTimeoutSeconds} 秒 / 重试 {config.bundleRetryCount} 次");
             }
         }
 
@@ -174,12 +199,17 @@ public static class ResGroupSyncer
         foreach (string name in plan.groupRemovals)
             report.infos.Add($"删除空组: {name}");
 
-        report.hasChanges = changedGroups > 0 || edits.Count > 0 || plan.removals.Count > 0 ||
+        bool catalogTimeoutChanged = settings.CatalogRequestsTimeout != config.catalogRequestTimeoutSeconds;
+        if (catalogTimeoutChanged)
+            report.infos.Add($"Catalog 请求超时调整为 {config.catalogRequestTimeoutSeconds} 秒，随主包初始化设置生效");
+
+        report.hasChanges = changedGroups > 0 || changedRequests > 0 || edits.Count > 0 || plan.removals.Count > 0 ||
                             plan.groupRemovals.Count > 0 || !settings.BuildRemoteCatalog ||
-                            !settings.DisableCatalogUpdateOnStartup || settings.CatalogRequestsTimeout != LaunchConfig.CatalogRequestTimeoutSeconds;
+                            !settings.DisableCatalogUpdateOnStartup || catalogTimeoutChanged;
         if (apply)
-            ApplyPlan(settings, plan, edits, report.hasChanges);
-        report.summary = $"资源分组{(apply ? "同步" : "预览")}完成: {plan.entries.Count} 条受管资源，{changedGroups} 个组策略变化，" +
+            ApplyPlan(settings, config, plan, edits, report.hasChanges);
+        string requestSummary = changedRequests > 0 ? $"{changedRequests} 个组仅调整请求参数，" : "";
+        report.summary = $"资源分组{(apply ? "同步" : "预览")}完成: {plan.entries.Count} 条受管资源，{changedGroups} 个组策略变化，{requestSummary}" +
                          $"{edits.Count} 条新增或调整，{plan.removals.Count} 条撤销，{plan.groupRemovals.Count} 个空组删除，{report.warnings.Count} 条警告";
         return report;
     }
@@ -187,8 +217,19 @@ public static class ResGroupSyncer
     private static SyncPlan CreatePlan(ResGroupRuleConfig config, AddressableAssetSettings settings, SyncReport report, bool contentUpdate)
     {
         var plan = new SyncPlan();
-        var ignoredPaths = config.ignorePaths.Select(NormalizePath).Where(path => path.Length > 0).ToArray();
-        var rules = ReadDirectoryRules(config, report);
+        string root = NormalizePath(config.resourceRoot);
+        if (!root.StartsWith("Assets/", StringComparison.Ordinal) || !IsValidFolder(root))
+            report.errors.Add($"资源根目录必须是 Assets 下已存在的子目录: {root}");
+        if (config.dirRules == null || config.dirRules.Count == 0)
+            report.errors.Add("资源分组规则为空，请先配置资源收集目录。");
+        if (config.catalogRequestTimeoutSeconds < 0 || config.bundleRequestTimeoutSeconds < 0 ||
+            config.bundleRequestTimeoutSeconds > short.MaxValue || config.bundleRetryCount < 0 || config.bundleRetryCount > 128)
+            report.errors.Add("请求参数无效，Catalog 超时不能为负，Bundle 超时范围为 0–32767 秒，重试次数为 0–128。");
+        if (!report.success)
+            return plan;
+
+        var ignoredPaths = config.ignorePaths?.Select(NormalizePath).Where(path => path.Length > 0).ToArray() ?? Array.Empty<string>();
+        var rules = ReadDirectoryRules(config, root, report);
         if (!report.success)
             return plan;
 
@@ -203,13 +244,16 @@ public static class ResGroupSyncer
                     report.errors.Add($"资源出现在多个 Addressables 组: {entry.AssetPath}");
         }
 
-        foreach (string guid in AssetDatabase.FindAssets("", new[] { ResRoot }))
+        string[] folders = { root };
+        // 即使规则覆盖整个根目录，编辑器自身的配置也不能作为运行时资源发布。
+        var editorConfigs = new HashSet<string>(AssetDatabase.FindAssets("t:ResGroupRuleConfig t:EditorPathConfig", folders));
+        foreach (string guid in AssetDatabase.FindAssets("", folders))
         {
             string path = AssetDatabase.GUIDToAssetPath(guid);
-            if (AssetDatabase.IsValidFolder(path) || IsIgnored(path, ignoredPaths))
+            if (editorConfigs.Contains(guid) || AssetDatabase.IsValidFolder(path) || IsIgnored(path, ignoredPaths))
                 continue;
 
-            DirectoryRule rule = FindDirectoryRule(rules, path, report, out string groupName);
+            DirectoryRule rule = FindDirectoryRule(rules, root, path, report, out string groupName);
             if (rule == null)
             {
                 if (!plan.existingEntries.ContainsKey(guid))
@@ -235,10 +279,7 @@ public static class ResGroupSyncer
                 continue;
             }
 
-            plan.entries.Add(guid, new DesiredEntry
-            {
-                guid = guid, path = path, group = groupName, address = address, labels = rule.labels
-            });
+            plan.entries.Add(guid, new PlannedEntry(guid, path, groupName, address, rule.labels, rule.source.packSeparately));
             if (!plan.groups.TryGetValue(groupName, out var groupRule))
                 plan.groups.Add(groupName, rule.source);
             else if (groupRule.EffectiveDelivery != rule.source.EffectiveDelivery)
@@ -248,13 +289,21 @@ public static class ResGroupSyncer
         }
 
         FilterPackedSprites(plan);
+        // 空目录或忽略规则覆盖了整个根目录时，同样不能把已有条目当成待撤销资源。
+        if (plan.entries.Count == 0)
+        {
+            report.errors.Add("当前规则未收集到任何资源，请检查资源根目录、收集规则和忽略路径。");
+            return plan;
+        }
+
         foreach (var pair in plan.existingEntries)
         {
             var entry = pair.Value;
             if (plan.entries.ContainsKey(pair.Key) || plan.removals.Contains(pair.Key) || IsProtected(entry))
                 continue;
             string path = entry.AssetPath;
-            if (string.IsNullOrEmpty(path) || (path.StartsWith(ResRoot + "/", StringComparison.Ordinal) && !IsIgnored(path, ignoredPaths)))
+            // 根目录变更后，旧目录和无法确定归属的条目留给项目手动迁移。
+            if (!string.IsNullOrEmpty(path) && path.StartsWith(root + "/", StringComparison.Ordinal) && !IsIgnored(path, ignoredPaths))
                 plan.removals.Add(pair.Key);
         }
 
@@ -266,13 +315,14 @@ public static class ResGroupSyncer
             // 热更构建仍需要旧分组的 GUID 来校验全量发布基线。
             if (contentUpdate && !IsTemporaryGroup(group.Name))
                 continue;
-            if (group.entries.All(entry => plan.removals.Contains(entry.guid) || plan.entries.ContainsKey(entry.guid)))
+            if (group.entries.Count > 0 && group.entries.All(entry => plan.removals.Contains(entry.guid) || plan.entries.ContainsKey(entry.guid)))
                 plan.groupRemovals.Add(group.Name);
         }
 
         ValidateGroups(settings, plan, report, contentUpdate);
         ValidateAddresses(plan, report);
-        ValidateContentBatches(plan, report);
+        if (report.success)
+            ValidateEntries?.Invoke(plan.entries.Values, report);
         return plan;
     }
 
@@ -298,16 +348,16 @@ public static class ResGroupSyncer
             plan.groups.Remove(group);
     }
 
-    private static Dictionary<string, List<DirectoryRule>> ReadDirectoryRules(ResGroupRuleConfig config, SyncReport report)
+    private static Dictionary<string, List<DirectoryRule>> ReadDirectoryRules(ResGroupRuleConfig config, string root, SyncReport report)
     {
         var byDirectory = new Dictionary<string, List<DirectoryRule>>(StringComparer.Ordinal);
         for (int i = 0; i < config.dirRules.Count; i++)
         {
             var rule = config.dirRules[i];
             string dir = NormalizePath(rule?.dir);
-            if ((dir != ResRoot && !dir.StartsWith(ResRoot + "/", StringComparison.Ordinal)) || !AssetDatabase.IsValidFolder(dir))
+            if ((dir != root && !dir.StartsWith(root + "/", StringComparison.Ordinal)) || !IsValidFolder(dir))
             {
-                report.errors.Add($"收集目录不存在或不在 {ResRoot} 下: {dir}");
+                report.errors.Add($"收集目录不存在或不在 {root} 下: {dir}");
                 continue;
             }
             if (!rule.subfolderAsGroup && !IsValidGroupName(rule.GetGroupName()))
@@ -319,19 +369,19 @@ public static class ResGroupSyncer
                 byDirectory.Add(dir, rules = new List<DirectoryRule>());
             rules.Add(new DirectoryRule
             {
-                index = i, path = dir, source = rule, labels = ParseCsv(rule.labels)
+                index = i, path = dir, source = rule, labels = ParseCsv(rule.labels).AsReadOnly()
             });
         }
         return byDirectory;
     }
 
-    private static DirectoryRule FindDirectoryRule(Dictionary<string, List<DirectoryRule>> rules, string path, SyncReport report, out string groupName)
+    private static DirectoryRule FindDirectoryRule(Dictionary<string, List<DirectoryRule>> rules, string root, string path, SyncReport report, out string groupName)
     {
         DirectoryRule winner = null;
         groupName = null;
         string child = null;
         bool overlaps = false;
-        for (string folder = ParentPath(path); folder.Length >= ResRoot.Length; folder = ParentPath(folder))
+        for (string folder = ParentPath(path); folder.Length >= root.Length; folder = ParentPath(folder))
         {
             if (rules.TryGetValue(folder, out var candidates))
             {
@@ -379,7 +429,8 @@ public static class ResGroupSyncer
                 continue;
             if (group.ReadOnly)
                 report.errors.Add($"目标组只读: {group.Name}");
-            if (contentUpdate && GroupNeedsUpdate(group, pair.Value))
+            // 仅调整远端请求参数不会改变 Bundle 的交付位置或分包方式。
+            if (contentUpdate && GroupLayoutChanged(group, pair.Value))
                 report.errors.Add($"分包策略变化需要全量构建: {group.Name}");
         }
     }
@@ -428,52 +479,9 @@ public static class ResGroupSyncer
         }
     }
 
-    private static void ValidateContentBatches(SyncPlan plan, SyncReport report)
+    private static void ApplyPlan(AddressableAssetSettings settings, ResGroupRuleConfig config, SyncPlan plan, List<PlannedEntry> edits, bool changed)
     {
-        var entries = plan.entries.Values.ToArray();
-        var addresses = new HashSet<string>(entries.Select(entry => entry.address));
-        var labels = new HashSet<string>(entries.SelectMany(entry => entry.labels));
-        var homeKeys = new HashSet<string>(LaunchConfig.PlayerDownloadKeys);
-        foreach (string key in homeKeys.Concat(ProcedureMain.BattleDownloadKeys))
-        {
-            // 程序集会按单个 TextAsset 加载，同名标签无法替代地址。
-            bool assembly = key == LaunchConfig.HotEntryAddress || LaunchConfig.AotAssemblies.Contains(key);
-            if (!addresses.Contains(key) && (assembly || !labels.Contains(key)))
-                report.errors.Add($"下载批次缺少资源入口: {key}。请检查资源文件是否存在并被收录。");
-        }
-
-        var homeEntries = entries.Where(entry => homeKeys.Contains(entry.address) || entry.labels.Any(homeKeys.Contains)).ToArray();
-        var homePaths = homeEntries.Select(entry => entry.path)
-            .Concat(EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path))
-            .Distinct().ToArray();
-        var dependencies = new HashSet<string>(AssetDatabase.GetDependencies(homePaths, true));
-
-        var battleKeys = new HashSet<string>(ProcedureMain.BattleAssetKeys);
-        var battleOnlyBundles = entries.Where(entry => battleKeys.Contains(entry.address) || entry.labels.Any(battleKeys.Contains))
-            .Select(GetBundleKey).ToHashSet();
-        battleOnlyBundles.ExceptWith(homeEntries.Select(GetBundleKey));
-        foreach (var entry in entries)
-        {
-            if (dependencies.Contains(entry.path) && battleOnlyBundles.Contains(GetBundleKey(entry)))
-                report.warnings.Add($"启动或大厅会提前下载战斗 Bundle: {entry.path} ({entry.group})");
-        }
-
-        (string group, bool isScene, string guid) GetBundleKey(DesiredEntry entry)
-        {
-            if (plan.groups[entry.group].packSeparately)
-                return (entry.group, false, entry.guid);
-
-            // Addressables 的 PackTogether 仍会把场景和普通资源打进不同 Bundle。
-            string extension = Path.GetExtension(entry.path);
-            bool isScene = string.Equals(extension, ".unity", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(extension, ".scene", StringComparison.OrdinalIgnoreCase);
-            return (entry.group, isScene, null);
-        }
-    }
-
-    private static void ApplyPlan(AddressableAssetSettings settings, SyncPlan plan, List<DesiredEntry> edits, bool changed)
-    {
-        EnsureGlobalSettings(settings);
+        EnsureGlobalSettings(settings, config);
         var labels = new HashSet<string>(settings.GetLabels());
         foreach (string label in plan.entries.Values.SelectMany(desired => desired.labels))
         {
@@ -491,7 +499,7 @@ public static class ResGroupSyncer
                     typeof(BundledAssetGroupSchema), typeof(ContentUpdateGroupSchema));
                 plan.existingGroups.Add(pair.Key, group);
             }
-            ApplyGroupPolicy(group, pair.Value);
+            ApplyGroupPolicy(group, pair.Value, config);
         }
 
         foreach (string guid in plan.removals)
@@ -522,7 +530,7 @@ public static class ResGroupSyncer
         }
     }
 
-    private static void EnsureGlobalSettings(AddressableAssetSettings settings)
+    private static void EnsureGlobalSettings(AddressableAssetSettings settings, ResGroupRuleConfig config)
     {
         if (!settings.BuildRemoteCatalog)
         {
@@ -533,18 +541,16 @@ public static class ResGroupSyncer
             settings.BuildRemoteCatalog = true;
         }
         settings.DisableCatalogUpdateOnStartup = true;
-        settings.CatalogRequestsTimeout = LaunchConfig.CatalogRequestTimeoutSeconds;
+        settings.CatalogRequestsTimeout = config.catalogRequestTimeoutSeconds;
     }
 
-    private static bool GroupNeedsUpdate(AddressableAssetGroup group, ResGroupRuleConfig.DirRule rule)
+    private static bool GroupLayoutChanged(AddressableAssetGroup group, ResGroupRuleConfig.DirRule rule)
     {
         var schema = group.GetSchema<BundledAssetGroupSchema>();
         var update = group.GetSchema<ContentUpdateGroupSchema>();
         var delivery = rule.EffectiveDelivery;
         string location = delivery == ResGroupRuleConfig.Delivery.Remote ? "Remote" : "Local";
         return schema == null || update == null || schema.BundleMode != rule.BundleMode
-               || (delivery == ResGroupRuleConfig.Delivery.Remote &&
-                   (schema.Timeout != LaunchConfig.BundleRequestTimeoutSeconds || schema.RetryCount != LaunchConfig.BundleRetryCount))
                || update.StaticContent != (delivery == ResGroupRuleConfig.Delivery.Local)
                || schema.BuildPath.GetName(group.Settings) != location + ".BuildPath"
                || schema.LoadPath.GetName(group.Settings) != location + ".LoadPath"
@@ -553,7 +559,7 @@ public static class ResGroupSyncer
                || schema.InternalIdNamingMode != BundledAssetGroupSchema.AssetNamingMode.Filename;
     }
 
-    private static void ApplyGroupPolicy(AddressableAssetGroup group, ResGroupRuleConfig.DirRule rule)
+    private static void ApplyGroupPolicy(AddressableAssetGroup group, ResGroupRuleConfig.DirRule rule, ResGroupRuleConfig config)
     {
         var schema = group.GetSchema<BundledAssetGroupSchema>();
         if (schema == null)
@@ -574,10 +580,7 @@ public static class ResGroupSyncer
             EditorUtility.SetDirty(schema);
         }
         if (delivery == ResGroupRuleConfig.Delivery.Remote)
-        {
-            schema.Timeout = LaunchConfig.BundleRequestTimeoutSeconds;
-            schema.RetryCount = LaunchConfig.BundleRetryCount;
-        }
+            config.ApplyBundleRequests(schema);
         schema.BundleMode = rule.BundleMode;
         schema.BundleNaming = BundledAssetGroupSchema.BundleNamingStyle.AppendHash;
         update.StaticContent = delivery == ResGroupRuleConfig.Delivery.Local;
@@ -589,7 +592,7 @@ public static class ResGroupSyncer
             schema.InternalIdNamingMode = BundledAssetGroupSchema.AssetNamingMode.Filename;
     }
 
-    private static void SyncLabels(AddressableAssetEntry entry, List<string> labels)
+    private static void SyncLabels(AddressableAssetEntry entry, IReadOnlyList<string> labels)
     {
         var wanted = new HashSet<string>(labels);
         foreach (string label in entry.labels.ToArray())
@@ -607,6 +610,14 @@ public static class ResGroupSyncer
 
     private static bool IsTemporaryGroup(string name) => name.StartsWith(ResGroupRuleConfig.ContentUpdateGroupPrefix, StringComparison.Ordinal);
     private static bool IsValidGroupName(string name) => !string.IsNullOrWhiteSpace(name) && name == name.Trim() && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Contains('\\');
+
+    private static bool IsValidFolder(string path)
+    {
+        // AssetDatabase 在部分平台忽略大小写或解析相对路径，收集与清理必须使用同一条规范路径。
+        return !path.Split('/').Any(part => part.Length == 0 || part == "." || part == "..") &&
+               AssetDatabase.IsValidFolder(path) && AssetDatabase.GUIDToAssetPath(AssetDatabase.AssetPathToGUID(path)) == path;
+    }
+
     private static string NormalizePath(string path) => (path ?? "").Trim().Replace('\\', '/').TrimEnd('/');
     private static string ParentPath(string path)
     {

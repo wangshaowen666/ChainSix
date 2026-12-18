@@ -7,23 +7,12 @@
  */
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using cfg;
-using UnityEngine;
 
 public class ProcedureMain : ProcedureBase
 {
-    public static readonly IReadOnlyList<string> BattleDownloadKeys = Array.AsReadOnly(new[]
-    {
-        GameConfig.BattleScene, nameof(BattlePanel), SixLineHud.AtlasAddress
-    });
-
-    // 背景可选，参与大厅提前依赖检查，但缺失时不阻止进入战斗。
-    public static IEnumerable<string> BattleAssetKeys => BattleDownloadKeys.Append(SixLineHud.BackgroundAddress);
-
     private CancellationTokenSource _download;
 
     public override void OnEnter()
@@ -59,7 +48,7 @@ public class ProcedureMain : ProcedureBase
         {
             panel?.SetStatus("正在准备战斗...");
             int lastPercent = -1;
-            await AddressableHelper.DownloadAsync(BattleDownloadKeys, (done, total) =>
+            await AddressableHelper.DownloadAsync(GameConfig.SixLineDownloadKeys, (done, total) =>
             {
                 if (total <= 0) return;
                 int percent = (int)(done * 100d / total);

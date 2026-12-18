@@ -17,6 +17,7 @@ using UnityEditor;
 using UnityEditor.AddressableAssets;
 using UnityEditor.AddressableAssets.Build;
 using UnityEditor.AddressableAssets.Settings;
+using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEditor.Build.Player;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
@@ -117,30 +118,7 @@ public partial class ToolBox
             string projectRootPath = Directory.GetParent(Application.dataPath)?.FullName;
             BuildTarget buildTarget = EditorUserBuildSettings.activeBuildTarget;
             
-            string outputFileName = "Game";
-            switch (buildTarget)
-            {
-                case BuildTarget.StandaloneWindows64:
-                    outputFileName += ".exe";
-                    break;
-                case BuildTarget.StandaloneWindows:
-                    outputFileName += ".exe";
-                    break;
-                case BuildTarget.StandaloneOSX:
-                    outputFileName += ".app";
-                    break;
-                case BuildTarget.Android:
-                    outputFileName += ".apk";
-                    break;
-                case BuildTarget.iOS:
-                    // iOS构建输出到文件夹
-                    outputFileName += "_iOS";
-                    break;
-                default:
-                    outputFileName += "_" + buildTarget.ToString();
-                    break;
-            }
-            
+            string outputFileName = GetPlayerOutputName(PlayerSettings.productName, buildTarget);
             string outputPath = Path.Combine(projectRootPath, "Builds", buildTarget.ToString(), outputFileName);
             
             string outputDir = Path.GetDirectoryName(outputPath);
@@ -151,15 +129,6 @@ public partial class ToolBox
             
             AddLogInfo($"开始构建安装包，目标平台：{buildTarget}");
             AddLogInfo($"输出路径：{outputPath}");
-            
-            if (File.Exists(outputPath))
-            {
-                File.Delete(outputPath);
-            }
-            else if (Directory.Exists(outputPath))
-            {
-                Directory.Delete(outputPath, true);
-            }
             
             BuildPlayerOptions buildOptions = new BuildPlayerOptions
             {
@@ -196,19 +165,38 @@ public partial class ToolBox
         }
     }
 
+    internal static string GetPlayerOutputName(string productName, BuildTarget target)
+    {
+        string name = productName?.Trim();
+        if (string.IsNullOrEmpty(name) || name == "." || name == ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            name.IndexOfAny("\\:*?\"<>|".ToCharArray()) >= 0)
+            throw new InvalidOperationException("请在 Player Settings 中设置可用作文件名的 Product Name");
+
+        return target switch
+        {
+            BuildTarget.StandaloneWindows64 or BuildTarget.StandaloneWindows => name + ".exe",
+            BuildTarget.StandaloneOSX => name + ".app",
+            BuildTarget.Android => name + ".apk",
+            _ => name + "_" + target
+        };
+    }
+
+    // SDK 在不同版本和目标平台下注册的菜单可能不同，只展示实际可用的入口。
+    private static readonly Lazy<string> WeChatMenu = new Lazy<string>(() => TypeCache.GetMethodsWithAttribute<MenuItem>()
+        .SelectMany(method => method.GetCustomAttributes(typeof(MenuItem), false).Cast<MenuItem>())
+        .Where(item => !item.validate)
+        .Select(item => item.menuItem)
+        .FirstOrDefault(path => path.Replace(" ", "") == "微信小游戏/转换小游戏"));
+
+    private bool CanBuildWeChat => !string.IsNullOrEmpty(WeChatMenu.Value);
+
+    [ShowIf(nameof(CanBuildWeChat))]
     [HorizontalGroup("打包工具/水平布局", width: 100)]
     [Button("微信小游戏包", ButtonSizes.Large)]
     public void BuildVXPackage()
     {
-        try
-        {
-            EditorApplication.ExecuteMenuItem("微信小游戏/转换小游戏");
-        }
-        catch (Exception error)
-        {
-            AddLogInfo(error.Message);
-            Log.Warning(error);
-        }
+        if (!CanBuildWeChat || !EditorApplication.ExecuteMenuItem(WeChatMenu.Value))
+            AddLogInfo("未找到微信小游戏转换入口，请检查 SDK 和当前构建平台");
     }
 
     [HorizontalGroup("打包工具/同步布局", width: 100)]
@@ -252,6 +240,9 @@ public partial class ToolBox
         try
         {
             ContentUpdateScript.CreateContentUpdateGroup(settings, modified, ResGroupRuleConfig.ContentUpdateGroupPrefix);
+            // 临时热更组在分组同步之后才创建，需补上同一份远端请求参数。
+            var schema = modified[0].parentGroup.GetSchema<BundledAssetGroupSchema>();
+            ResGroupRuleConfig.Load().ApplyBundleRequests(schema);
             return ContentUpdateScript.BuildContentUpdate(settings, statePath);
         }
         finally
@@ -285,7 +276,7 @@ public partial class ToolBox
             return;
         }
 
-        string folder = Path.GetFullPath(Path.Combine("Temp", "ChainSixHotUpdate", Guid.NewGuid().ToString("N")));
+        string folder = Path.GetFullPath(Path.Combine("Temp", "HotUpdate", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(folder);
         try
         {

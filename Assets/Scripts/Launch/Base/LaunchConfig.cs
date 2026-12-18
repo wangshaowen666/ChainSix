@@ -25,9 +25,6 @@ public static class LaunchConfig
         new[] { HotEntryAddress }.Concat(AotAssemblies).Concat(HomeDownloadKeys).ToArray());
 
     public const bool AllowCachedStartup = true;
-    public const int CatalogRequestTimeoutSeconds = 5;
-    public const int BundleRequestTimeoutSeconds = 10;
-    public const int BundleRetryCount = 1;
 
     // 热更入口类名
     public const string HotEntryClass = "GameLaunch";

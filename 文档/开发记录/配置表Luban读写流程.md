@@ -57,6 +57,10 @@
 7. 新增表后通过 ToolBox 导表并同步资源分组，确认新 `.bytes` 带有 `DataTable` 标签。
 8. 校验：脚本无报错，`Gen/`、`Bin/`、`Json/` 三处同步更新，Unity 编译通过
 
+## ToolBox 脚本定位
+
+`EditorPathConfig` 的业务脚本目录默认是 `Assets/Scripts/Game`。工具运行 Bash 脚本成功后，按文件名定位 `Tables.cs` 和 `DataTableMgr.cs` 并补全表属性。导 Proto 独立查找 `NetApi.cs` 和 `ApiRegistry.cs`，未配置 Proto 脚本时隐藏按钮。目录中有多个同名文件时停止补全，避免写错脚本。
+
 ## 运行时加载
 
 - 启动时 `GameMgr.DataTable.PreloadTableBytesAsync()` 按 `DataTable` 标签一次预载全部表，缓存字节后释放资源句柄。
