@@ -38,7 +38,7 @@ public class ResGroupRuleConfig : ScriptableObject
         [LabelText("交付位置")] public Delivery delivery = Delivery.Remote;
         [LabelText("每个资源单独打包")] public bool packSeparately;
         [LabelText("标签（逗号分隔）")]
-        [Tooltip("填写额外标签。Luban 表的运行时标签由同步自动生成。")]
+        [Tooltip("命中这条规则的资源都会使用这些 Addressables 标签。")]
         public string labels;
 
         // 旧配置中的 Auto 序列化为 0，按新的默认值交付。
@@ -73,7 +73,6 @@ public class ResGroupRuleConfig : ScriptableObject
     [Tooltip("忽略该路径及其子目录，保留现有条目。")]
     public List<string> ignorePaths = new List<string>();
 
-    internal const string TableBinDir = "Assets/Res/LubanData/Bin";
     public const string AssetPath = "Assets/Res/Config/ResGroupRuleConfig.asset";
     public const string ContentUpdateGroupPrefix = "Remote_ContentUpdate";
 
@@ -97,7 +96,10 @@ public class ResGroupRuleConfig : ScriptableObject
 
         config = CreateInstance<ResGroupRuleConfig>();
         config.dirRules.Add(new DirRule { dir = "Assets/Res/Dll", group = "Code_Game", packSeparately = true });
-        config.dirRules.Add(new DirRule { dir = TableBinDir, group = "DataTable" });
+        config.dirRules.Add(new DirRule
+        {
+            dir = "Assets/Res/LubanData/Bin", group = "DataTable", labels = LaunchConfig.DataTableLabel
+        });
         config.dirRules.Add(new DirRule { dir = "Assets/Res/Scenes", group = "Scene" });
         config.dirRules.Add(new DirRule { dir = "Assets/Res/UI", subfolderAsGroup = true });
         config.ignorePaths.Add("Assets/Res/LubanData/Json");

@@ -23,7 +23,7 @@ MonoBehaviour:
     group: DataTable
     subfolderAsGroup: 0
     delivery: 2
-    labels: 
+    labels: DataTable
   - dir: Assets/Res/Scenes
     group: Scene
     subfolderAsGroup: 0

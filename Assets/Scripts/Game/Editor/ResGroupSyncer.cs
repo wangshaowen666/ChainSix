@@ -237,7 +237,7 @@ public static class ResGroupSyncer
 
             plan.entries.Add(guid, new DesiredEntry
             {
-                guid = guid, path = path, group = groupName, address = address, labels = GetLabels(path, rule.labels)
+                guid = guid, path = path, group = groupName, address = address, labels = rule.labels
             });
             if (!plan.groups.TryGetValue(groupName, out var groupRule))
                 plan.groups.Add(groupName, rule.source);
@@ -353,23 +353,6 @@ public static class ResGroupSyncer
         return winner;
     }
 
-    private static List<string> GetLabels(string path, List<string> ruleLabels)
-    {
-        const string tablePrefix = ResGroupRuleConfig.TableBinDir + "/";
-        if (!path.StartsWith(tablePrefix, StringComparison.Ordinal) || !path.EndsWith(".bytes", StringComparison.OrdinalIgnoreCase))
-            return ruleLabels;
-
-        var labels = ruleLabels.Where(label => label != LaunchConfig.GlobalTablesLabel && label != DataTableMgr.SixLineLabel).ToList();
-        string relative = path.Substring(tablePrefix.Length);
-        // 平铺的表由两个批次共用，分目录时仍可独立预载。
-        if (!relative.StartsWith("SixLine/", StringComparison.Ordinal))
-            labels.Add(LaunchConfig.GlobalTablesLabel);
-        if (!relative.StartsWith("Global/", StringComparison.Ordinal))
-            labels.Add(DataTableMgr.SixLineLabel);
-        labels.Sort(StringComparer.Ordinal);
-        return labels;
-    }
-
     private static void ValidateGroups(AddressableAssetSettings settings, SyncPlan plan, SyncReport report, bool contentUpdate)
     {
         var profiles = settings.profileSettings;
@@ -465,7 +448,7 @@ public static class ResGroupSyncer
             .Distinct().ToArray();
         var dependencies = new HashSet<string>(AssetDatabase.GetDependencies(homePaths, true));
 
-        var battleKeys = new HashSet<string>(ProcedureMain.BattleDownloadKeys) { SixLineHud.BackgroundAddress };
+        var battleKeys = new HashSet<string>(ProcedureMain.BattleAssetKeys);
         var battleOnlyBundles = entries.Where(entry => battleKeys.Contains(entry.address) || entry.labels.Any(battleKeys.Contains))
             .Select(GetBundleKey).ToHashSet();
         battleOnlyBundles.ExceptWith(homeEntries.Select(GetBundleKey));

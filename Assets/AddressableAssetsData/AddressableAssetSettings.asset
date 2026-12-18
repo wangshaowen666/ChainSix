@@ -103,9 +103,7 @@ MonoBehaviour:
   m_LabelTable:
     m_LabelNames:
     - default
-    - datatable
-    - tables.global
-    - tables.sixline
+    - DataTable
   m_SchemaTemplates: []
   m_GroupTemplateObjects:
   - {fileID: 11400000, guid: 04f20f34051d14e069a84fa2d2ead923, type: 2}

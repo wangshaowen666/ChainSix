@@ -87,7 +87,7 @@ UI 图集按同屏和纹理页组织，下载按 Bundle 组织。Common 图集�
 | `SlStar_Background` | `BattlePanel` | 随 HUD Bundle 下载，运行时通过文件名按需读取 |
 | 通用按钮图集与字体 | `Shared.UIControls`、`Shared.Fonts` | 首次进入使用阶段。经依赖报告确认后提取，交付位置由首个使用阶段决定 |
 
-当前 Luban 加载入口一次构造全部表。只把规则表放进独立 Bundle 仍会在首进取表。按玩法下载表时，需要把表加载入口按模块拆开，或让全局表继续随首进交付。HUD 和 Atlas 共用 Bundle 时，运行时仍可分别按地址加载和释放。若后续 UI 改动频繁且图集大，按补丁下载数据把 Atlas 单独拆包。战斗背景与 HUD 一起下载，HUD 创建后按地址读取背景。 [当前首进表加载](../../Assets/Scripts/Game/Procedure/ProcedurePreload.cs) · [当前 HUD 图片加载](../../Assets/Scripts/Game/Battle/SixLine/SixLineHud.cs)
+当前启动时统一下载并预载 `DataTable` 标签下的全部表，首次访问时才解析。若以后按玩法交付配置表，需同步调整分包、标签和预载入口。HUD 和 Atlas 共用 Bundle 时，运行时仍可分别按地址加载和释放。若后续 UI 改动频繁且图集大，按补丁下载数据把 Atlas 单独拆包。战斗背景与 HUD 一起下载，HUD 创建后按地址读取背景。 [当前首进表加载](../../Assets/Scripts/Game/Procedure/ProcedurePreload.cs) · [当前 HUD 图片加载](../../Assets/Scripts/Game/Battle/SixLine/SixLineHud.cs)
 
 ```mermaid
 flowchart LR

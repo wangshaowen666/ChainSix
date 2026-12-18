@@ -54,17 +54,16 @@
 6. 重新导表：
    - 命令行：`bash DataTables/gen.sh`（Windows 用 gen.bat）
    - Unity：ToolBox → 「导表」按钮（同一脚本，且唯一会**自动补全 DataTableMgr 表属性**的途径）
-7. 新增表后必须用 Unity 导表按钮跑一次（或手动给 DataTableMgr 加属性）
+7. 新增表后通过 ToolBox 导表并同步资源分组，确认新 `.bytes` 带有 `DataTable` 标签。
 8. 校验：脚本无报错，`Gen/`、`Bin/`、`Json/` 三处同步更新，Unity 编译通过
 
 ## 运行时加载
 
-- 单例访问：`GameMgr.DataTable`（`DataTableMgr`），启动时 `LoadTable()` 经 `CoreMgr.Res.LoadSync<TextAsset>("Bin/tb<xxx>.bytes")` 读取
-- 用法示例：`GameMgr.DataTable.TbVSWeapon.Get(id)`
-- `ReloadTable()` 支持热重载
+- 启动时 `GameMgr.DataTable.PreloadTableBytesAsync()` 按 `DataTable` 标签一次预载全部表，缓存字节后释放资源句柄。
+- 首次访问表时才解析，例如 `GameMgr.DataTable.TbUIPanel.Get(DPnlId.MainPanel)`。`ReloadTable()` 使用已缓存的字节重建表对象。
 
-## 当前表清单（11 张）
+## 当前表清单
 
-Effect / Entity / Plane / UIPanel / VSCharacter / VSEnemy / VSPassive / VSPickup / VSStage / VSWeapon / VSWeaponLevel
+以 `Assets/Scripts/Game/DataTable/Gen/Tables.cs` 中的表属性为准。
 
 各表字段含义见 `Gen/D<表名>.cs` 内注释。

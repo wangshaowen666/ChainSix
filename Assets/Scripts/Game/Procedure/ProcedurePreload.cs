@@ -29,7 +29,7 @@ public class ProcedurePreload : ProcedureBase
     private async UniTaskVoid AsyncRun()
     {
         _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
-        _loginPanel.SetTip(GameConfig.TipLoadingGlobalConfig, .9f);
+        _loginPanel.SetTip(GameConfig.TipLoadingDataTables, .9f);
         try
         {
             await GameMgr.DataTable.PreloadTableBytesAsync();
@@ -40,8 +40,8 @@ public class ProcedurePreload : ProcedureBase
         }
         catch (System.Exception error)
         {
-            Log.Warning("大厅配置加载失败", error);
-            LaunchDialog.Show("大厅配置加载失败，请重试。", () => AsyncRun().Forget());
+            Log.Warning("配置表加载失败", error);
+            LaunchDialog.Show(GameConfig.TipDataTableLoadFailed, () => AsyncRun().Forget());
         }
     }
 }

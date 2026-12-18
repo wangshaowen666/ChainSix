@@ -15,22 +15,19 @@ public static class LaunchConfig
 {
     public const string HotEntryDll = "Game";
     public const string HotEntryAddress = HotEntryDll + ".dll";
-    public const string GlobalTablesLabel = "tables.global";
+    public const string DataTableLabel = "DataTable";
     public static readonly IReadOnlyList<string> AotAssemblies = Array.AsReadOnly(new[] { "mscorlib.dll", "UniTask.dll" });
     public static readonly IReadOnlyList<string> HomeDownloadKeys = Array.AsReadOnly(new[]
     {
-        "Main", "MainPanel", "LoadingPanel", GlobalTablesLabel
+        "Main", "MainPanel", "LoadingPanel", DataTableLabel
     });
     public static readonly IReadOnlyList<string> PlayerDownloadKeys = Array.AsReadOnly(
         new[] { HotEntryAddress }.Concat(AotAssemblies).Concat(HomeDownloadKeys).ToArray());
 
     public const bool AllowCachedStartup = true;
-    public const int InitializeTimeoutSeconds = 15;
-    public const int CatalogTimeoutSeconds = 15;
     public const int CatalogRequestTimeoutSeconds = 5;
-    public const int BundleRequestTimeoutSeconds = 15;
-    public const int BundleRetryCount = 2;
-    public const int DownloadStallTimeoutSeconds = 60;
+    public const int BundleRequestTimeoutSeconds = 10;
+    public const int BundleRetryCount = 1;
 
     // 热更入口类名
     public const string HotEntryClass = "GameLaunch";
@@ -62,11 +59,9 @@ public static class LaunchConfig
     public const string TipUpdatingCatalog = "正在更新资源目录...";
     public const string TipPreparingDownload = "正在计算下载量...";
     public const string TipCheckingCache = "正在检查本地资源...";
-    public const string TipInitializationTimeout = "资源初始化超时，请重试。";
     public const string TipCatalogFailed = "检查资源版本失败，请检查网络后重试。";
     public const string TipCatalogUpdateFailed = "资源目录更新失败，请重试。";
     public const string TipDownloadFailed = "大厅资源加载失败，请重试。";
-    public const string TipDownloadStalled = "下载长时间无进展，请检查网络后重试。";
     public const string TipDownloadHome = "下载大厅资源 {0}%  {1} / {2}";
     public const string TipLoadingGame = "正在加载游戏...";
     public const string TipStartupFailed = "启动失败，请重新打开游戏";

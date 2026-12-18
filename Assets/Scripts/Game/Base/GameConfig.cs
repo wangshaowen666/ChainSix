@@ -23,7 +23,8 @@ public static class GameConfig
     
     #region 加载提示
 
-    public const string TipLoadingGlobalConfig = "正在加载全局配置...";
+    public const string TipLoadingDataTables = "正在加载配置表...";
+    public const string TipDataTableLoadFailed = "配置表加载失败，请重试。";
     public const string TipLoadingScene = "正在加载场景...";
 
     #endregion
