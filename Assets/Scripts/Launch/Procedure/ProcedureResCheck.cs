@@ -24,7 +24,7 @@ public class ProcedureResCheck : ProcedureBase
 
     private LaunchPanel _loginPanel;
     private LaunchDialog _retryDialog;
-    private CancellationTokenSource _attempt;
+    private bool _isPreparing;
     private string _totalSizeText;
 
     public override void OnEnter()
@@ -38,30 +38,26 @@ public class ProcedureResCheck : ProcedureBase
 
     public override void OnExit()
     {
-        // 取消不会中止底层初始化或目录请求，保留 _attempt 到 finally，防止重进时重复发起。
-        _attempt?.Cancel();
         if (_retryDialog)
             _retryDialog.Close();
         _retryDialog = null;
         _loginPanel = null;
         base.OnExit();
     }
+    
 
-    private void StartFrom(ResCheckStep start)
+    private void StartFrom(ResCheckStep step)
     {
-        if (_attempt != null || _fsm.CurState != this || !_loginPanel)
+        if (_isPreparing || !_loginPanel)
             return;
 
-        PrepareHomeAsync(start).Forget();
+        PrepareHomeAsync(step).Forget();
     }
 
     // 传入的 step 决定从哪一步开始，执行中对它的赋值决定失败后从哪一步重试。
     private async UniTask PrepareHomeAsync(ResCheckStep step)
     {
-        using var attempt = new CancellationTokenSource();
-        _attempt = attempt;
-        var token = attempt.Token;
-
+        _isPreparing = true;
         try
         {
             bool cacheOnly = false;
@@ -74,14 +70,12 @@ public class ProcedureResCheck : ProcedureBase
                 if (step == ResCheckStep.Initialize)
                 {
                     await AddressableHelper.InitializeAsync();
-                    token.ThrowIfCancellationRequested();
                     step = ResCheckStep.CheckCatalog;
                 }
 
                 // 若已发现更新但尚未更新成功，再次断网时不能放行旧版本。
                 bool allowOffline = step == ResCheckStep.CheckCatalog && LaunchConfig.AllowCachedStartup;
                 var catalogs = await AddressableHelper.CheckCatalogsAsync(allowOffline);
-                token.ThrowIfCancellationRequested();
 
                 // 空列表表示目录已是最新，可正常补下载。null 表示检查失败，只能尝试使用本地缓存。
                 cacheOnly = catalogs == null;
@@ -91,7 +85,6 @@ public class ProcedureResCheck : ProcedureBase
                     step = ResCheckStep.RequireOnlineCatalog;
                     _loginPanel.SetTip(LaunchConfig.TipUpdatingCatalog, DownloadStart);
                     await AddressableHelper.UpdateCatalogsAsync(catalogs);
-                    token.ThrowIfCancellationRequested();
                 }
             }
 
@@ -103,25 +96,20 @@ public class ProcedureResCheck : ProcedureBase
                 cacheOnly ? LaunchConfig.TipCheckingCache : LaunchConfig.TipPreparingDownload,
                 DownloadStart);
 
-            await AddressableHelper.DownloadAsync(DownloadKeys, OnDownloadProgress, token, cacheOnly);
-            token.ThrowIfCancellationRequested();
+            await AddressableHelper.DownloadAsync(DownloadKeys, OnDownloadProgress, CancellationToken.None, cacheOnly);
         }
         catch (Exception error)
         {
-            if (!token.IsCancellationRequested && _fsm.CurState == this && _loginPanel)
+            if (_loginPanel)
                 HandleFailure(step, error);
             return;
         }
         finally
         {
-            _attempt = null;
-
-            // 面板已重新绑定，说明旧任务结束前就再次进入了流程。之前的 StartFrom 被 _attempt 拦截，现在可以重新开始。
-            if (token.IsCancellationRequested && _loginPanel)
-                StartFrom(ResCheckStep.Initialize);
+            _isPreparing = false;
         }
 
-        if (_fsm.CurState != this || !_loginPanel)
+        if (!_loginPanel)
             return;
 
         _loginPanel.SetTip(LaunchConfig.TipLoadingGame, DownloadEnd);

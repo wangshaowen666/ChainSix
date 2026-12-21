@@ -23,7 +23,8 @@ public static class LaunchConfig
     });
     public static readonly IReadOnlyList<string> PlayerDownloadKeys = Array.AsReadOnly(
         new[] { HotEntryAddress }.Concat(AotAssemblies).Concat(HomeDownloadKeys).ToArray());
-
+    
+    // 允许缓存启动（下载bundle后单机模式）
     public const bool AllowCachedStartup = true;
 
     // 热更入口类名
