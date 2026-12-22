@@ -21,6 +21,7 @@ internal static class ResBundleRelease
     private class BaselineLayout
     {
         public string version;
+        public string[] hotDlls;
         public GroupLayout[] groups;
     }
 
@@ -68,13 +69,29 @@ internal static class ResBundleRelease
         return state;
     }
 
-    public static void ValidateLayout(AddressableAssetSettings settings, string baselinePath)
+    public static void ValidatePlayerDlls(AddressableAssetSettings settings)
+    {
+        string path = GetBaselinePath(settings);
+        if (File.Exists(path))
+            ReadLayout(path);
+    }
+
+    private static BaselineLayout ReadLayout(string baselinePath)
     {
         string path = Path.Combine(Path.GetDirectoryName(baselinePath), LayoutFileName);
         RequireFile(path);
         var baseline = JsonUtility.FromJson<BaselineLayout>(File.ReadAllText(path));
         if (baseline?.groups == null || baseline.version != LayoutVersion)
             throw new InvalidDataException($"无效的分包基线: {path}");
+        // 主包内的 Launch 按固定顺序加载 DLL，热更资源无法替换这份清单。
+        if (baseline.hotDlls != null && !baseline.hotDlls.SequenceEqual(LaunchConfig.HotDlls))
+            throw new InvalidOperationException("HotDlls 与主包基线不一致，请先构建新 Bundle，再构建安装包");
+        return baseline;
+    }
+
+    public static void ValidateLayout(AddressableAssetSettings settings, string baselinePath)
+    {
+        var baseline = ReadLayout(baselinePath);
         var current = CaptureLayout(settings, true).groups.ToDictionary(group => group.guid);
         foreach (var group in baseline.groups)
         {
@@ -98,7 +115,7 @@ internal static class ResBundleRelease
         string folder = Path.GetDirectoryName(path);
         string aotArchive = GetAotArchivePath(path);
         Directory.CreateDirectory(aotArchive);
-        foreach (string assembly in LaunchConfig.AotAssemblies)
+        foreach (string assembly in LaunchConfig.AotDlls)
             File.Copy(Path.Combine(dllDirectory, assembly + ".bytes"), Path.Combine(aotArchive, assembly), true);
 
         string layout = JsonUtility.ToJson(CaptureLayout(settings), true);
@@ -135,7 +152,12 @@ internal static class ResBundleRelease
                 loadPathVariable = schema.LoadPath.GetName(settings)
             });
         }
-        return new BaselineLayout { version = LayoutVersion, groups = groups.OrderBy(group => group.name, StringComparer.Ordinal).ToArray() };
+        return new BaselineLayout
+        {
+            version = LayoutVersion,
+            hotDlls = LaunchConfig.HotDlls.ToArray(),
+            groups = groups.OrderBy(group => group.name, StringComparer.Ordinal).ToArray()
+        };
     }
 
     public static void Publish(AddressableAssetSettings settings, AddressablesPlayerBuildResult result, string playerVersion, string remotePath)

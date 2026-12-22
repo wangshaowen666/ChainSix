@@ -23,7 +23,7 @@ public class ProcedureVersionCheck : ProcedureBase
     {
         if (LaunchConfig.SkipVersionCheck)
         {
-            var panel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
+            var panel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanelKey);
             panel.SetTip(LaunchConfig.TipFetchingServerInfo, 0.2f);
             
             ChangeTo<ProcedureResCheck>();

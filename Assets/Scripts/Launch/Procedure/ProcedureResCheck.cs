@@ -1,39 +1,26 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using Cysharp.Threading.Tasks;
 
 public class ProcedureResCheck : ProcedureBase
 {
-    private const float DownloadStart = .3f;
+    private const float InitProgress = .25f;
+    private const float CheckProgress = .3f;
+    private const float UpdateProgress = .35f;
+    private const float DownloadStart = .4f;
     private const float DownloadEnd = .85f;
 
-    private enum ResCheckStep
-    {
-        Initialize,
-        CheckCatalog,
-        RequireOnlineCatalog,
-        Download
-    }
-
-#if UNITY_EDITOR
-    private static IReadOnlyList<string> DownloadKeys => LaunchConfig.HomeDownloadKeys;
-#else
-    private static IReadOnlyList<string> DownloadKeys => LaunchConfig.PlayerDownloadKeys;
-#endif
+    private readonly IReadOnlyList<string> _downloadKeys = LaunchConfig.GetDownloadKeys(includeDlls: !UnityEngine.Application.isEditor);
 
     private LaunchPanel _loginPanel;
     private LaunchDialog _retryDialog;
-    private bool _isPreparing;
     private string _totalSizeText;
 
     public override void OnEnter()
     {
         base.OnEnter();
-        if (_retryDialog)
-            return;
-        _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
-        StartFrom(ResCheckStep.Initialize);
+        _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanelKey);
+        InitAsync().Forget();
     }
 
     public override void OnExit()
@@ -44,104 +31,90 @@ public class ProcedureResCheck : ProcedureBase
         _loginPanel = null;
         base.OnExit();
     }
-    
 
-    private void StartFrom(ResCheckStep step)
+    private async UniTask InitAsync()
     {
-        if (_isPreparing || !_loginPanel)
-            return;
-
-        PrepareHomeAsync(step).Forget();
-    }
-
-    // 传入的 step 决定从哪一步开始，执行中对它的赋值决定失败后从哪一步重试。
-    private async UniTask PrepareHomeAsync(ResCheckStep step)
-    {
-        _isPreparing = true;
+        _loginPanel.SetTip(LaunchConfig.TipInitializingResources, InitProgress);
         try
         {
-            bool cacheOnly = false;
-
-            // 下载失败前已确认过目录，重试时只需重算剩余下载量。其他入口都要先检查目录。
-            if (step != ResCheckStep.Download)
-            {
-                _loginPanel.SetTip(LaunchConfig.TipCheckingResources, DownloadStart);
-
-                if (step == ResCheckStep.Initialize)
-                {
-                    await AddressableHelper.InitializeAsync();
-                    step = ResCheckStep.CheckCatalog;
-                }
-
-                // 若已发现更新但尚未更新成功，再次断网时不能放行旧版本。
-                bool allowOffline = step == ResCheckStep.CheckCatalog && LaunchConfig.AllowCachedStartup;
-                var catalogs = await AddressableHelper.CheckCatalogsAsync(allowOffline);
-
-                // 空列表表示目录已是最新，可正常补下载。null 表示检查失败，只能尝试使用本地缓存。
-                cacheOnly = catalogs == null;
-                if (catalogs is { Count: > 0 })
-                {
-                    // 在 await 前设置，确保更新失败时也会从在线检查开始重试。
-                    step = ResCheckStep.RequireOnlineCatalog;
-                    _loginPanel.SetTip(LaunchConfig.TipUpdatingCatalog, DownloadStart);
-                    await AddressableHelper.UpdateCatalogsAsync(catalogs);
-                }
-            }
-
-            // 离线缓存不全时保留 CheckCatalog，避免按旧地址补下载。
-            if (!cacheOnly)
-                step = ResCheckStep.Download;
-
-            _loginPanel.SetTip(
-                cacheOnly ? LaunchConfig.TipCheckingCache : LaunchConfig.TipPreparingDownload,
-                DownloadStart);
-
-            await AddressableHelper.DownloadAsync(DownloadKeys, OnDownloadProgress, CancellationToken.None, cacheOnly);
+            await AddressableHelper.InitializeAsync();
         }
         catch (Exception error)
         {
-            if (_loginPanel)
-                HandleFailure(step, error);
-            return;
-        }
-        finally
-        {
-            _isPreparing = false;
-        }
-
-        if (!_loginPanel)
-            return;
-
-        _loginPanel.SetTip(LaunchConfig.TipLoadingGame, DownloadEnd);
-        ChangeTo<ProcedureLoadDll>();
-    }
-
-    private void HandleFailure(ResCheckStep retryFrom, Exception error)
-    {
-        Log.Warning("启动资源准备失败", retryFrom, error);
-
-        if (retryFrom == ResCheckStep.Initialize)
-        {
-            // 初始化失败后 Addressables 可能已标记为启动过且没有可用的 Locator。
+            // 初始化失败时可能没有可用的资源定位器，重复初始化无法可靠恢复。
+            Log.Warning("启动资源初始化失败", error);
             _loginPanel.SetTip(LaunchConfig.TipStartupFailed, 0);
             return;
         }
 
-        // 缺少下载入口时，重下同一批资源无法修复目录。
-        if (retryFrom == ResCheckStep.Download && error is KeyNotFoundException)
-            retryFrom = ResCheckStep.CheckCatalog;
+        await CheckCatalogAsync();
+    }
 
-        string message = retryFrom switch
+    private async UniTask CheckCatalogAsync()
+    {
+        _loginPanel.SetTip(LaunchConfig.TipCheckingResources, CheckProgress);
+        List<string> catalogs = null;
+        try
         {
-            ResCheckStep.CheckCatalog => LaunchConfig.TipCatalogFailed,
-            ResCheckStep.RequireOnlineCatalog => LaunchConfig.TipCatalogUpdateFailed,
-            _ => LaunchConfig.TipDownloadFailed
-        };
+            catalogs = await AddressableHelper.CheckCatalogsAsync(LaunchConfig.AllowCachedStartup);
+            if (catalogs is { Count: > 0 })
+            {
+                _loginPanel.SetTip(LaunchConfig.TipUpdatingCatalog, UpdateProgress);
+                await AddressableHelper.UpdateCatalogsAsync(catalogs);
+            }
+        }
+        catch (Exception error)
+        {
+            Log.Warning("启动资源检查失败", error);
+            string message = catalogs is { Count: > 0 }
+                ? LaunchConfig.TipCatalogUpdateFailed
+                : LaunchConfig.TipCatalogFailed;
+            ShowRetry(message, CheckCatalogAsync);
+            return;
+        }
 
+        if (catalogs == null)
+        {
+            EnterLoadDll();
+            return;
+        }
+
+        await DownloadAsync();
+    }
+
+    private async UniTask DownloadAsync()
+    {
+        try
+        {
+            _loginPanel.SetTip(LaunchConfig.TipPreparingDownload, DownloadStart);
+            await AddressableHelper.DownloadAsync(_downloadKeys, OnDownloadProgress);
+        }
+        catch (Exception error)
+        {
+            Log.Warning("启动资源下载失败", error);
+            // 目录缺少下载入口时，重试下载同一批资源无法恢复。
+            if (error is KeyNotFoundException)
+                ShowRetry(LaunchConfig.TipCatalogFailed, CheckCatalogAsync);
+            else
+                ShowRetry(LaunchConfig.TipDownloadFailed, DownloadAsync);
+            return;
+        }
+
+        EnterLoadDll();
+    }
+
+    private void EnterLoadDll()
+    {
+        _loginPanel.SetTip(LaunchConfig.TipLoadingGame, DownloadEnd);
+        ChangeTo<ProcedureLoadDll>();
+    }
+
+    private void ShowRetry(string message, Func<UniTask> retry)
+    {
         _retryDialog = LaunchDialog.Show(message, () =>
         {
             _retryDialog = null;
-            StartFrom(retryFrom);
+            retry().Forget();
         });
 
         if (!_retryDialog)
@@ -150,7 +123,7 @@ public class ProcedureResCheck : ProcedureBase
 
     private void OnDownloadProgress(long done, long total)
     {
-        if (total <= 0 || !_loginPanel)
+        if (total <= 0)
             return;
 
         if (done == 0)

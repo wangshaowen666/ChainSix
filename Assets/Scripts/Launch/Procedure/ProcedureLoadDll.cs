@@ -7,6 +7,7 @@
  */
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using Cysharp.Threading.Tasks;
@@ -24,7 +25,8 @@ public class ProcedureLoadDll : ProcedureBase
         AsyncRun().Forget();
 #else
         // Editor下无需加载，直接查找获得HotUpdate程序集
-        Assembly hotEntryAss = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == LaunchConfig.HotEntryDll);
+        string assemblyName = Path.GetFileNameWithoutExtension(LaunchConfig.HotDlls[0]);
+        Assembly hotEntryAss = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == assemblyName);
         StartHotUpdate(hotEntryAss);
 #endif
     }
@@ -36,7 +38,11 @@ public class ProcedureLoadDll : ProcedureBase
         {
             // 热更入口可能立即使用 AOT 泛型，先完成补充元数据。
             await ReplenishMeta();
-            var hotEntryAss = Assembly.Load(await LoadDllBytes(LaunchConfig.HotEntryAddress));
+            var hotDlls = LaunchConfig.HotDlls;
+            var hotEntryAss = Assembly.Load(await LoadDllBytes(hotDlls[0]));
+            for (int i = 1; i < hotDlls.Count; i++)
+                Assembly.Load(await LoadDllBytes(hotDlls[i]));
+
             StartHotUpdate(hotEntryAss);
         }
         catch (Exception e)
@@ -46,15 +52,15 @@ public class ProcedureLoadDll : ProcedureBase
             while (inner is TargetInvocationException && inner.InnerException != null)
                 inner = inner.InnerException;
             Log.Error("加载热更DLL出错:", inner.GetType().Name, inner.Message, "\n", inner.StackTrace);
-            _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel)?.SetTip(LaunchConfig.TipStartupFailed, 0);
+            _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanelKey)?.SetTip(LaunchConfig.TipStartupFailed, 0);
         }
     }
 
     private async UniTask ReplenishMeta()
     {
-        for (int i = 0; i < LaunchConfig.AotAssemblies.Count; i++)
+        for (int i = 0; i < LaunchConfig.AotDlls.Count; i++)
         {
-            string assembly = LaunchConfig.AotAssemblies[i];
+            string assembly = LaunchConfig.AotDlls[i];
             var bytes = await LoadDllBytes(assembly);
             var status = RuntimeApi.LoadMetadataForAOTAssembly(bytes, HomologousImageMode.SuperSet);
             if (status != LoadImageErrorCode.OK)
@@ -67,7 +73,7 @@ public class ProcedureLoadDll : ProcedureBase
     {
         if (hotEntryAss == null)
         {
-            Log.Error($"热更程序集{LaunchConfig.HotEntryDll} 找不到");
+            Log.Error($"热更入口程序集{LaunchConfig.HotDlls[0]} 找不到");
             return;
         }
 

@@ -7,13 +7,13 @@
  */
 
 using System;
-using System.Threading;
 using Cysharp.Threading.Tasks;
 using cfg;
 
 public class ProcedureMain : ProcedureBase
 {
-    private CancellationTokenSource _download;
+    // 退出再进入大厅后，旧下载的回调不能影响本次流程。
+    private object _download;
 
     public override void OnEnter()
     {
@@ -26,7 +26,6 @@ public class ProcedureMain : ProcedureBase
 
     public override void OnExit()
     {
-        _download?.Cancel();
         _download = null;
         base.OnExit();
         GameMgr.Event.UnRegister<BattleMode>(GameEvent.ProcedureExitMain, RunProcedure);
@@ -42,7 +41,7 @@ public class ProcedureMain : ProcedureBase
     private async UniTask EnterBattleAsync(BattleMode mode)
     {
         var panel = GameMgr.UI.HasPanel(DPnlId.MainPanel) as MainPanel;
-        using var download = new CancellationTokenSource();
+        var download = new object();
         _download = download;
         try
         {
@@ -50,20 +49,22 @@ public class ProcedureMain : ProcedureBase
             int lastPercent = -1;
             await AddressableHelper.DownloadAsync(GameConfig.SixLineDownloadKeys, (done, total) =>
             {
-                if (total <= 0) return;
+                if (_download != download || total <= 0) return;
                 int percent = (int)(done * 100d / total);
                 if (lastPercent == percent) return;
                 lastPercent = percent;
                 panel?.SetStatus($"下载战斗资源 {percent}%");
-            }, download.Token);
-            download.Token.ThrowIfCancellationRequested();
+            });
+            if (_download != download)
+                return;
+
             _fsm.SetData(ProcedureKey.BattleMode, mode);
             _fsm.SetData(ProcedureKey.SceneName, GameConfig.BattleScene);
             ChangeTo<ProcedureChangeScene>();
         }
         catch (Exception error)
         {
-            if (download.IsCancellationRequested || _fsm.CurState != this)
+            if (_download != download || _fsm.CurState != this)
                 return;
             panel?.SetStatus("战斗资源加载失败，请再次选择模式重试");
             Log.Warning("战斗资源准备失败", error);

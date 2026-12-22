@@ -37,7 +37,7 @@ public class ProcedureChangeScene : ProcedureBase
     private async UniTaskVoid LoadSceneAsync(string nm)
     {
         var firstLoad = string.IsNullOrEmpty(_curScene);
-        var launchPanel = firstLoad ? _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel) : null;
+        var launchPanel = firstLoad ? _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanelKey) : null;
         if (launchPanel)
             launchPanel.SetTip(GameConfig.TipLoadingScene, .9f);
         if (!firstLoad)
@@ -75,7 +75,7 @@ public class ProcedureChangeScene : ProcedureBase
 
         if (firstLoad)
         {
-            _fsm.RemoveData(LaunchConfig.LaunchPanel);
+            _fsm.RemoveData(LaunchConfig.LaunchPanelKey);
             if (launchPanel)
                 Object.Destroy(launchPanel.gameObject);
         }

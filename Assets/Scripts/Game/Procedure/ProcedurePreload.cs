@@ -28,7 +28,7 @@ public class ProcedurePreload : ProcedureBase
 
     private async UniTaskVoid AsyncRun()
     {
-        _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanel);
+        _loginPanel = _fsm.GetData<LaunchPanel>(LaunchConfig.LaunchPanelKey);
         _loginPanel.SetTip(GameConfig.TipLoadingDataTables, .9f);
         try
         {

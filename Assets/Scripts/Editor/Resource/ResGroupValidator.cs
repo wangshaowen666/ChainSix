@@ -25,11 +25,11 @@ public static class ResGroupValidator
     {
         var addresses = entries.ToDictionary(entry => entry.address);
         var labels = new HashSet<string>(entries.SelectMany(entry => entry.labels));
-        var homeKeys = new HashSet<string>(LaunchConfig.PlayerDownloadKeys);
+        var homeKeys = new HashSet<string>(LaunchConfig.GetDownloadKeys(includeDlls: true));
         foreach (string key in homeKeys)
         {
             // DLL 按地址逐个加载，配置表按标签批量加载，二者不能用同名的另一种入口替代。
-            if (key == LaunchConfig.HotEntryAddress || LaunchConfig.AotAssemblies.Contains(key))
+            if (LaunchConfig.HotDlls.Contains(key) || LaunchConfig.AotDlls.Contains(key))
             {
                 if (!addresses.TryGetValue(key, out var dll) || !IsTextAsset(dll))
                     report.errors.Add($"缺少程序集地址或资源不是 TextAsset: {key}");

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
@@ -18,7 +17,7 @@ public static class AddressableHelper
         finally { Release(operation); }
     }
 
-    /// <summary>成功时返回待更新列表。仅在检查全部失败且允许离线启动时返回 null。</summary>
+    /// <summary>返回待更新的目录列表，离线启动时返回 null。</summary>
     public static async UniTask<List<string>> CheckCatalogsAsync(bool allowOffline)
     {
         var check = Addressables.CheckForCatalogUpdates(false);
@@ -42,18 +41,15 @@ public static class AddressableHelper
         finally { Release(update); }
     }
 
-    public static async UniTask DownloadAsync(IReadOnlyList<string> keys,
-        Action<long, long> onProgress, CancellationToken token, bool cacheOnly = false)
+    public static async UniTask DownloadAsync(IReadOnlyList<string> keys, Action<long, long> onProgress)
     {
-        token.ThrowIfCancellationRequested();
         var locations = new List<IResourceLocation>();
         foreach (string key in keys)
         {
-            token.ThrowIfCancellationRequested();
             var lookup = Addressables.LoadResourceLocationsAsync(key);
             try
             {
-                await WaitAsync(lookup, token);
+                await WaitAsync(lookup);
                 if (lookup.Result.Count == 0)
                     throw new KeyNotFoundException($"Catalog 缺少下载入口 {key}");
                 locations.AddRange(lookup.Result);
@@ -65,36 +61,43 @@ public static class AddressableHelper
         long totalBytes;
         try
         {
-            await WaitAsync(size, token);
+            await WaitAsync(size);
             totalBytes = size.Result;
         }
         finally { Release(size); }
 
         if (totalBytes == 0)
             return;
-        if (cacheOnly)
-            throw new InvalidOperationException($"启动资源缓存不完整，仍需下载 {totalBytes} 字节");
 
-        token.ThrowIfCancellationRequested();
         var download = Addressables.DownloadDependenciesAsync(locations);
         try
         {
-            await WaitAsync(download, token, totalBytes, onProgress);
-            onProgress?.Invoke(totalBytes, totalBytes);
+            if (onProgress == null)
+                await WaitAsync(download);
+            else
+                await WaitForDownloadAsync(download, totalBytes, onProgress);
         }
         finally { Release(download); }
     }
 
-    private static async UniTask WaitAsync(AsyncOperationHandle operation, CancellationToken token = default,
-        long totalBytes = 0, Action<long, long> onProgress = null)
+    private static async UniTask WaitAsync(AsyncOperationHandle operation)
     {
-        onProgress?.Invoke(0, totalBytes);
+        while (!operation.IsDone)
+            await UniTask.Yield();
+
+        if (operation.Status != AsyncOperationStatus.Succeeded)
+            throw operation.OperationException ?? new InvalidOperationException($"资源请求失败: {operation.DebugName}");
+    }
+
+    private static async UniTask WaitForDownloadAsync(AsyncOperationHandle operation, long totalBytes,
+        Action<long, long> onProgress)
+    {
+        onProgress(0, totalBytes);
         double nextSample = 0;
         long reportedBytes = 0;
         while (!operation.IsDone)
         {
-            token.ThrowIfCancellationRequested();
-            if (onProgress != null && Time.realtimeSinceStartupAsDouble >= nextSample)
+            if (Time.realtimeSinceStartupAsDouble >= nextSample)
             {
                 // GetDownloadStatus 会分配集合，且 Bundle 自动重试时下载量可能回退。
                 nextSample = Time.realtimeSinceStartupAsDouble + ProgressInterval;
@@ -108,9 +111,10 @@ public static class AddressableHelper
             await UniTask.Yield();
         }
 
-        token.ThrowIfCancellationRequested();
         if (operation.Status != AsyncOperationStatus.Succeeded)
             throw operation.OperationException ?? new InvalidOperationException($"资源请求失败: {operation.DebugName}");
+
+        onProgress(totalBytes, totalBytes);
     }
 
     private static void Release(AsyncOperationHandle operation)
@@ -118,7 +122,7 @@ public static class AddressableHelper
         if (!operation.IsValid())
             return;
 
-        // 取消业务等待后，底层下载仍可能在运行。
+        // 进度回调抛出异常时，底层下载仍可能在运行。
         if (operation.IsDone)
             Addressables.Release(operation);
         else

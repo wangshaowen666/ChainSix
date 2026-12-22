@@ -27,7 +27,7 @@ public class ProcedureLaunch : ProcedureBase
         _fsm.SetData(LaunchConfig.UICameraKey, _uiCamera);
         
         var panel = LoadLoginPanel();
-        _fsm.SetData(LaunchConfig.LaunchPanel, panel);
+        _fsm.SetData(LaunchConfig.LaunchPanelKey, panel);
         panel.SetTip(LaunchConfig.TipStartingGame, 0.1f);
 
         ChangeTo<ProcedureVersionCheck>();

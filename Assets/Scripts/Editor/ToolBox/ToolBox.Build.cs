@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HybridCLR.Editor.Commands;
+using HybridCLR.Editor.Meta;
 using HybridCLR.Editor.Settings;
 using Sirenix.OdinInspector;
 using UnityEditor;
@@ -20,6 +21,8 @@ using UnityEditor.AddressableAssets.Settings;
 using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEditor.Build.Player;
 using UnityEditor.Build.Reporting;
+using UnityEditor.Compilation;
+using UnityEditorInternal;
 using UnityEngine;
 
 public partial class ToolBox
@@ -115,6 +118,7 @@ public partial class ToolBox
                 return;
             }
             
+            ResBundleRelease.ValidatePlayerDlls(AddressableAssetSettingsDefaultObject.Settings);
             string projectRootPath = Directory.GetParent(Application.dataPath)?.FullName;
             BuildTarget buildTarget = EditorUserBuildSettings.activeBuildTarget;
             
@@ -258,20 +262,53 @@ public partial class ToolBox
         }
     }
 
+    private void SyncHotDlls()
+    {
+        var dlls = LaunchConfig.HotDlls;
+        if (dlls.Count == 0 || dlls.Distinct(StringComparer.OrdinalIgnoreCase).Count() != dlls.Count)
+            throw new InvalidOperationException("HotDlls 不能为空或包含重复程序集");
+        if (dlls.Intersect(LaunchConfig.AotDlls, StringComparer.OrdinalIgnoreCase).Any())
+            throw new InvalidOperationException("同一程序集不能同时配置在 HotDlls 和 AotDlls 中");
+
+        var settings = HybridCLRSettings.Instance;
+        var definitions = new AssemblyDefinitionAsset[dlls.Count];
+        for (int i = 0; i < dlls.Count; i++)
+        {
+            string name = Path.GetFileNameWithoutExtension(dlls[i]);
+            if (string.IsNullOrWhiteSpace(name) || dlls[i] != name + ".dll")
+                throw new InvalidOperationException($"无效的热更 DLL 文件名 {dlls[i]}");
+            if (settings.preserveHotUpdateAssemblies?.Contains(name) == true)
+                throw new InvalidOperationException($"{name} 已在 HybridCLR 的预留程序集列表中，请先解除冲突");
+
+            string path = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(name);
+            if (!string.IsNullOrEmpty(path))
+                definitions[i] = AssetDatabase.LoadAssetAtPath<AssemblyDefinitionAsset>(path);
+            if (!definitions[i])
+                throw new InvalidOperationException($"找不到 {dlls[i]} 对应的 .asmdef，请检查程序集名称");
+        }
+
+        // HybridCLR 会合并两份列表，按名称重复登记会使打包失败。
+        if (settings.hotUpdateAssemblyDefinitions?.SequenceEqual(definitions) == true &&
+            settings.hotUpdateAssemblies is { Length: 0 })
+            return;
+
+        settings.hotUpdateAssemblyDefinitions = definitions;
+        settings.hotUpdateAssemblies = Array.Empty<string>();
+        HybridCLRSettings.Save();
+        AddLogInfo($"已同步 HybridCLR 热更程序集 {string.Join(", ", dlls)}");
+    }
+
     private void PrepareDll(bool contentUpdate, string baselinePath)
     {
-        var hotDlls = HybridCLRSettings.Instance.hotUpdateAssemblyDefinitions.Select(assembly => assembly.name + ".dll").ToArray();
-        if (hotDlls.Length == 0)
-            throw new InvalidOperationException("HybridCLR 未配置热更程序集");
-
         BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
         if (!contentUpdate)
         {
             if (string.IsNullOrWhiteSpace(editorPathConfig.dllSourcePath))
                 throw new InvalidOperationException("请配置 HybridCLR DLL 源目录");
+            SyncHotDlls();
             PrebuildCommand.GenerateAll();
-            CopyDll(HybridCLR.Editor.SettingsUtil.GetAssembliesPostIl2CppStripDir(target), LaunchConfig.AotAssemblies);
-            CopyDll(Path.Combine(editorPathConfig.dllSourcePath, target.ToString()), hotDlls);
+            CopyDll(HybridCLR.Editor.SettingsUtil.GetAssembliesPostIl2CppStripDir(target), LaunchConfig.AotDlls);
+            CopyHotDlls(Path.Combine(editorPathConfig.dllSourcePath, target.ToString()));
             AssetDatabase.Refresh();
             return;
         }
@@ -289,14 +326,28 @@ public partial class ToolBox
             if (compilation.assemblies == null || compilation.assemblies.Count == 0)
                 throw new InvalidOperationException("热更 DLL 编译未生成产物");
             // 远端补充文件须匹配本次热更所对应的主包基线。
-            CopyDll(ResBundleRelease.GetAotArchivePath(baselinePath), LaunchConfig.AotAssemblies);
-            CopyDll(folder, hotDlls);
+            CopyDll(ResBundleRelease.GetAotArchivePath(baselinePath), LaunchConfig.AotDlls);
+            CopyHotDlls(folder);
             AssetDatabase.Refresh();
         }
         finally
         {
             Directory.Delete(folder, true);
         }
+    }
+
+    private void CopyHotDlls(string source)
+    {
+        var dlls = LaunchConfig.HotDlls;
+        if (dlls.Count > 1)
+        {
+            // 按真机加载顺序校验，避免依赖错误直到启动时才暴露。
+            var names = dlls.Select(Path.GetFileNameWithoutExtension).ToArray();
+            var sorted = AssemblySorter.SortAssemblyByReferenceOrder(names, new PathAssemblyResolver(source));
+            if (!names.SequenceEqual(sorted))
+                throw new InvalidOperationException($"请按依赖顺序调整 HotDlls，入口程序集须在首位。当前依赖顺序为 {string.Join(" → ", sorted)}");
+        }
+        CopyDll(source, dlls);
     }
 
     private void CopyDll(string source, IReadOnlyList<string> dlls)
