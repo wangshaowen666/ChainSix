@@ -16,7 +16,7 @@ using UnityEngine;
 public class DataTableMgr : ManagerBase
 {
     private Dictionary<string, byte[]> _tableBytes;
-    public bool IsLoaded => _tableBytes != null;
+    public bool IsLoaded => _tables != null;
 
     // 导表工具自动补全下列属性
     private cfg.Tables _tables;
@@ -25,18 +25,7 @@ public class DataTableMgr : ManagerBase
     public TbEntity TbEntity => _tables.TbEntity;
     public TbUIPanel TbUIPanel => _tables.TbUIPanel;
 
-    public void LoadTable()
-    {
-        if (_tables == null)
-            _tables = new cfg.Tables(LoadByteBuf);
-    }
-
-    public void ReloadTable()
-    {
-        _tables = new cfg.Tables(LoadByteBuf);
-    }
-
-    public async UniTask PreloadTableBytesAsync()
+    public async UniTask PreloadAsync()
     {
         if (IsLoaded)
             return;
@@ -51,25 +40,26 @@ public class DataTableMgr : ManagerBase
             if (assets.Count == 0)
                 throw new InvalidOperationException($"配置表标签下没有资源 {label}");
 
-            // 全部读取成功后再标记为已加载，避免预载中途失败时跳过重试。
-            var tableBytes = new Dictionary<string, byte[]>(assets.Count);
+            _tableBytes = new Dictionary<string, byte[]>(assets.Count);
             foreach (var asset in assets)
-                tableBytes.Add(asset.name, asset.bytes);
+                _tableBytes.Add(asset.name, asset.bytes);
 
-            _tableBytes = tableBytes;
-            LoadTable();
+            var tables = new cfg.Tables(LoadByteBuf);
+            // 预加载的是所有表的二进制数据。显式添加下方代码会直接触发二进制到对应C#对象的解析，现在采用的是业务按需解析
+            //_ = tables.TbUIPanel;
+            _tables = tables;
         }
         finally
         {
-            // Luban 按需解析缓存的字节，无需一直持有 TextAsset。
             CoreMgr.Res.Unload(label);
         }
     }
 
     private ByteBuf LoadByteBuf(string file)
     {
-        return _tableBytes != null && _tableBytes.TryGetValue(file, out var bytes)
-            ? new ByteBuf(bytes)
-            : throw new InvalidOperationException($"配置表尚未预载 {file}");
+        if (!_tableBytes.TryGetValue(file, out var bytes))
+            throw new InvalidOperationException($"配置表不存在 {file}");
+
+        return new ByteBuf(bytes);
     }
 }

@@ -13,8 +13,6 @@ using System.Reflection;
 using Cysharp.Threading.Tasks;
 using HybridCLR;
 using UnityEngine;
-using UnityEngine.AddressableAssets;
-using UnityEngine.ResourceManagement.AsyncOperations;
 
 public class ProcedureLoadDll : ProcedureBase
 {
@@ -88,14 +86,11 @@ public class ProcedureLoadDll : ProcedureBase
 
     private async UniTask<byte[]> LoadDllBytes(string key)
     {
-        var handle = Addressables.LoadAssetAsync<TextAsset>(key);
-        try
-        {
-            await handle;
-            if (handle.Status != AsyncOperationStatus.Succeeded || handle.Result == null)
-                throw new InvalidOperationException($"程序集加载失败 {key}", handle.OperationException);
-            return handle.Result.bytes;
-        }
-        finally { Addressables.Release(handle); }
+        var asset = await CoreMgr.Res.LoadAsync<TextAsset>(key);
+        if (asset == null)
+            throw new InvalidOperationException($"程序集加载失败 {key}");
+
+        try { return asset.bytes; }
+        finally { CoreMgr.Res.Unload(key); }
     }
 }

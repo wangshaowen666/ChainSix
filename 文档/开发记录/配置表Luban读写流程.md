@@ -63,8 +63,7 @@
 
 ## 运行时加载
 
-- 启动时 `GameMgr.DataTable.PreloadTableBytesAsync()` 按 `DataTable` 标签一次预载全部表，缓存字节后释放资源句柄。
-- 首次访问表时才解析，例如 `GameMgr.DataTable.TbUIPanel.Get(DPnlId.MainPanel)`。`ReloadTable()` 使用已缓存的字节重建表对象。
+- 启动时 `GameMgr.DataTable.PreloadAsync()` 按 `DataTable` 标签缓存全部表的字节，预解析 `TbUIPanel` 后释放资源句柄。其余表首次访问时解析。
 
 ## 当前表清单
 

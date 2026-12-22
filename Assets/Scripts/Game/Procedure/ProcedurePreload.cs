@@ -32,16 +32,16 @@ public class ProcedurePreload : ProcedureBase
         _loginPanel.SetTip(GameConfig.TipLoadingDataTables, .9f);
         try
         {
-            await GameMgr.DataTable.PreloadTableBytesAsync();
-            _ = GameMgr.DataTable.TbUIPanel;
-            _fsm.SetData(ProcedureKey.BattleMode, BattleMode.SixLineEndless);
-            _fsm.SetData(ProcedureKey.SceneName, GameConfig.MainScene);
-            ChangeTo<ProcedureChangeScene>();
+            await GameMgr.DataTable.PreloadAsync();
         }
         catch (System.Exception error)
         {
             Log.Warning("配置表加载失败", error);
             LaunchDialog.Show(GameConfig.TipDataTableLoadFailed, () => AsyncRun().Forget());
+            return;
         }
+
+        _fsm.SetData(ProcedureKey.SceneName, GameConfig.MainScene);
+        ChangeTo<ProcedureChangeScene>();
     }
 }
