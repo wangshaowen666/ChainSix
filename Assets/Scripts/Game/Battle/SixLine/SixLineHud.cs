@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
-using UnityEngine.AddressableAssets;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.U2D;
@@ -457,7 +455,7 @@ public sealed class SixLineHud
 
         public async UniTask<Sprite> LoadBackgroundAsync()
         {
-            if (_disposed || !Addressables.ResourceLocators.Any(locator => locator.Locate(BackgroundAddress, null, out _)))
+            if (_disposed || !CoreMgr.Res.Exists<Sprite>(BackgroundAddress))
                 return null;
             var sprite = await CoreMgr.Res.LoadAsync<Sprite>(BackgroundAddress);
             if (sprite == null)

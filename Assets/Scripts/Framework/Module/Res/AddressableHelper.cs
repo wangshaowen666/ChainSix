@@ -80,7 +80,7 @@ public static class AddressableHelper
         finally { Release(download); }
     }
 
-    private static async UniTask WaitAsync(AsyncOperationHandle operation)
+    internal static async UniTask WaitAsync(AsyncOperationHandle operation)
     {
         while (!operation.IsDone)
             await UniTask.Yield();
@@ -117,7 +117,7 @@ public static class AddressableHelper
         onProgress(totalBytes, totalBytes);
     }
 
-    private static void Release(AsyncOperationHandle operation)
+    internal static void Release(AsyncOperationHandle operation)
     {
         if (!operation.IsValid())
             return;

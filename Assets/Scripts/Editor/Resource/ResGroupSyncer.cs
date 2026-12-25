@@ -438,6 +438,7 @@ public static class ResGroupSyncer
     private static void ValidateAddresses(SyncPlan plan, SyncReport report)
     {
         var addresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void AddAddress(string address, string path)
         {
             if (string.IsNullOrWhiteSpace(address))
@@ -449,13 +450,16 @@ public static class ResGroupSyncer
             if (!string.Equals(address, expected, StringComparison.Ordinal))
                 report.errors.Add($"可寻址入口的地址必须与文件名一致: {path} (当前 {address}，应为 {expected})");
             if (addresses.TryGetValue(address, out string other))
-                report.errors.Add($"资源文件名重名: {address} → {other} | {path}");
+                report.errors.Add($"可寻址入口地址全局重名: {address} → {other} | {path}");
             else
                 addresses.Add(address, path);
         }
 
         foreach (var desired in plan.entries.Values)
+        {
             AddAddress(desired.address, desired.path);
+            labels.UnionWith(desired.labels);
+        }
 
         var expanded = new List<AddressableAssetEntry>();
         foreach (var pair in plan.existingEntries)
@@ -464,7 +468,12 @@ public static class ResGroupSyncer
             if (plan.entries.ContainsKey(entry.guid) || plan.removals.Contains(entry.guid) || string.IsNullOrEmpty(entry.AssetPath))
                 continue;
             var schema = entry.parentGroup.GetSchema<BundledAssetGroupSchema>();
-            if (!plan.groups.ContainsKey(entry.parentGroup.Name) && (schema == null || !schema.IncludeInBuild || !schema.IncludeAddressInCatalog))
+            bool managedGroup = plan.groups.ContainsKey(entry.parentGroup.Name);
+            if (!managedGroup && (schema == null || !schema.IncludeInBuild))
+                continue;
+            if (managedGroup || schema.IncludeLabelsInCatalog)
+                labels.UnionWith(entry.labels);
+            if (!managedGroup && !schema.IncludeAddressInCatalog)
                 continue;
             if (!AssetDatabase.IsValidFolder(entry.AssetPath))
             {
@@ -477,6 +486,11 @@ public static class ResGroupSyncer
                 if (!plan.entries.ContainsKey(child.guid))
                     AddAddress(child.address, child.AssetPath);
         }
+
+        // Catalog 查询和 Unload 都使用字符串键，地址和标签同名会混淆单个资源与整个集合。
+        foreach (string label in labels)
+            if (addresses.TryGetValue(label, out var path))
+                report.errors.Add($"资源标签与地址重名: {label} → {path}");
     }
 
     private static void ApplyPlan(AddressableAssetSettings settings, ResGroupRuleConfig config, SyncPlan plan, List<PlannedEntry> edits, bool changed)

@@ -42,7 +42,7 @@ UI 规则递归收录各面板目录，默认生成 `Remote_<面板名>` 组。�
 ## 动态换图的加载和释放
 
 - 内置图标以业务 ID 映射到图集地址和 Sprite 名。通过 `CoreMgr.Res.LoadAsync<SpriteAtlas>` 加载图集，用 `SpriteAtlas.GetSprite` 取图，再赋给 `Image.sprite`。Sprite 名在同一图集内保持唯一。精确到单图且确实需要独立加载的 Sprite Single 资源，可通过 `CoreMgr.Res.LoadAsync<Sprite>` 加载。
-- 道具列表按界面或图标缓存持有图集，每个列表单元复用同一图集实例。`GetSprite` 返回 Sprite 副本，按图集地址和 Sprite 名缓存按需创建的副本。在没有引用时销毁自己创建的副本，并用 `CoreMgr.Res.Unload` 配对释放图集。异步换图完成时校验单元仍绑定当前 ID，避免滚动复用时显示上一条数据的图片。 [资源加载与引用计数](../../Assets/Scripts/Framework/Module/Res/AddressableLoader.cs#L23) · [Unity GetSprite](https://docs.unity3d.com/2022.3/Documentation/ScriptReference/U2D.SpriteAtlas.GetSprite.html)
+- 道具列表按界面或图标缓存持有图集，每个列表单元复用同一图集实例。`GetSprite` 返回 Sprite 副本，按图集地址和 Sprite 名缓存按需创建的副本。在没有引用时销毁自己创建的副本，并用 `CoreMgr.Res.Unload` 配对释放图集。异步换图完成时校验单元仍绑定当前 ID，避免滚动复用时显示上一条数据的图片。 [资源加载与引用计数](../../Assets/Scripts/Framework/Module/Res/ResMgr.cs) · [Unity GetSprite](https://docs.unity3d.com/2022.3/Documentation/ScriptReference/U2D.SpriteAtlas.GetSprite.html)
 - 在使用真实 Bundle 的 Play Mode 和目标平台检查静态引用与动态换图。若关闭 `Include in Build` 以按需分发图集，Prefab 上已引用的 Sprite 还需要验证运行时图集绑定。需要延迟绑定时使用 `SpriteAtlasManager.atlasRequested`。直接从已加载图集取 Sprite 再赋值是动态图片的另一条路径。 [Unity SpriteAtlas Late Binding](https://docs.unity3d.com/2022.3/Documentation/Manual/LateBinding.html)
 
 ## Common 图集与合批怎么取舍

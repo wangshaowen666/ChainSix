@@ -31,7 +31,7 @@ public class DataTableMgr : ManagerBase
             return;
 
         const string label = LaunchConfig.DataTableLabel;
-        var assets = await CoreMgr.Res.PreloadWithLabel<TextAsset>(label);
+        var assets = await CoreMgr.Res.LoadAssetsByLabelAsync<TextAsset>(label);
         if (assets == null)
             throw new InvalidOperationException($"配置表预载失败 {label}");
 

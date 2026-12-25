@@ -80,31 +80,31 @@ public partial class ToolBox
     }
     
     [HorizontalGroup("统计工具/水平布局", Width = 160)]
-    [Button("导出AssetBundle统计数据", ButtonSizes.Large)]
-    public void ExportAssetBundleInfo()
+    [Button("导出资源引用统计数据", ButtonSizes.Large)]
+    public void ExportResInfo()
     {
         try
         {
             Directory.CreateDirectory(s_exportDir);
-            string exportFileName = Path.Combine(s_exportDir, $"AssetBundle统计数据 {DateTime.Now:yyyy-MM-dd_HH-mm-ss}.csv");
+            string exportFileName = Path.Combine(s_exportDir, $"资源引用统计数据 {DateTime.Now:yyyy-MM-dd_HH-mm-ss}.csv");
 
-            var contents = CoreMgr.Res.DealPoolStats();
+            var contents = CoreMgr.Res.GetResStats();
             AddLogInfo(ParseUtil.ToJson(contents));
             int index = 0;
             string[] data = new string[contents.Count + 1];
-            data[index++] = "资源名,当前引用数量,峰值引用数量,总获取次数,总释放次数";
+            data[index++] = "地址或标签,当前引用数量,峰值引用数量,成功获取次数,总释放次数,获取失败次数";
             foreach (string str in contents)
             {
                 data[index++] = str;
             }
 
             File.WriteAllLines(exportFileName, data, Encoding.UTF8);
-            AddLogInfo($"导出AssetBundle统计信息 '{exportFileName}' 成功.");
+            AddLogInfo($"导出资源引用统计信息 '{exportFileName}' 成功.");
             OpenExportFile(exportFileName);
         }
         catch (Exception exception)
         {
-            AddLogInfo($"导出AssetBundle统计信息失败, 原因'{exception}'.");
+            AddLogInfo($"导出资源引用统计信息失败, 原因'{exception}'.");
         }
     }
 
